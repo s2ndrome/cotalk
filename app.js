@@ -1599,9 +1599,11 @@
             '<div class="btns"><button class="btn small primary" id="pushOn">알림 켜기</button><button class="btn small" id="pushTest">테스트 알림</button>' +
             '<button class="btn small danger" id="pushOff">끄기</button></div></div>' +
             '<div class="fld"><label for="fsSel">대화 글자 크기</label><select id="fsSel">' + FS.map(function (f) { return '<option value="' + f[0] + '"' + (chatFS() === f[0] ? ' selected' : '') + '>' + f[1] + '</option>'; }).join('') + '</select></div>' +
-            '<div class="fld"><div class="lbl">GitHub 토큰</div><p class="desc">먼저 연락하기용 Cloud Scheduler의 Authorization 값에는 <b>Bearer + 이 토큰</b>을 넣으면 돼요.</p><div class="btns"><button class="btn small" id="tokCopy">복사</button><button class="btn small" id="tokChange">바꾸기</button><button class="btn small danger" id="tokClear">지우기</button></div></div>' +
+            '<div class="fld"><div class="lbl">GitHub 토큰</div><p class="desc">기간이 끝났거나 권한을 바꾼 새 토큰을 넣을 때 "바꾸기"를 써요.</p><div class="btns"><button class="btn small" id="tokCopy">복사</button><button class="btn small" id="tokChange">바꾸기</button></div></div>' +
             '<div class="fld"><div class="lbl">열쇠</div><div class="keybox" id="keyShow" style="font-size:13px">••••••••  (누르면 보여요)</div>' +
             '<div class="btns" style="margin-top:8px"><button class="btn small" id="keyCopy">복사</button><button class="btn small danger" id="keyChange">바꾸기</button></div></div>' +
+            '<div class="fld"><div class="lbl">로그아웃</div><p class="desc">이 기기에서 토큰과 열쇠를 지우고 처음 화면으로 돌아가요. 대화는 저장소에 그대로 남아요.</p>' +
+            '<button class="btn small danger" id="tokClear">로그아웃</button></div>' +
             '</details>');
 
         $('#setBody').innerHTML = h.join('');
@@ -1609,6 +1611,22 @@
         $$('#setBody details').forEach(function (d) { d.addEventListener('toggle', function () { $$('textarea', d).forEach(autoGrow); }); });
         buildSetMenu();
         setAvatar();
+    }
+
+    // ---------------------------------------------------------------- 로그아웃
+    async function logout() {
+        if (cfgExists && dirty()) { if (!(await confirmBox('저장하지 않은 설정이 있어요. 그래도 로그아웃할까요?', '계속', true))) return; }
+        var go = await modal('<p><b>로그아웃할까요?</b></p><p class="desc">이 기기에서 토큰과 열쇠가 지워지고, 이 기기의 알림도 꺼져요. 대화는 저장소에 그대로 남아요.</p>' +
+            '<p class="desc">다시 들어오려면 <b>토큰</b>과 <b>같은 열쇠</b>가 필요해요. 열쇠를 따로 보관하지 않았다면 먼저 복사해 두세요.</p>',
+            [{ label: '취소', value: null }, { label: '열쇠 복사', value: 'copy' }, { label: '로그아웃', cls: 'danger', value: 'out' }]);
+        if (go === 'copy') { copy(Core.keyText()); return logout(); }
+        if (go !== 'out') return;
+        try {   // 이 기기에 알림이 켜져 있을 때만 끔 (꺼진 기기에선 저장소를 안 건드림)
+            var reg = pushReady() && await navigator.serviceWorker.getRegistration();
+            if (reg && await reg.pushManager.getSubscription()) await pushOff();
+        } catch (e) {}
+        Core.token(''); Core.keyText('');
+        location.replace(location.pathname);   // 화면 · 메모리 상태를 깨끗이 비우고 처음 설정으로
     }
 
     // ---------------------------------------------------------------- 설정 목록 (카톡 설정처럼: 목록 → 누르면 그 항목 화면)
@@ -1661,8 +1679,10 @@
         var listed = {}; SET_MENU.forEach(function (g) { g[1].forEach(function (it) { listed[it[0]] = 1; }); });
         var extra = Object.keys(cards).filter(function (k) { return !listed[k]; });
         if (extra.length) m.push('<div class="set-group"><div class="set-list">' + extra.map(function (k) { return '<button type="button" class="set-item" data-sec="' + esc(k) + '"><span class="set-ic">' + ico('dot') + '</span><span class="set-txt"><b>' + esc(k) + '</b></span><span class="set-go">›</span></button>'; }).join('') + '</div></div>');
+        m.push('<button type="button" class="set-logout" id="logoutBtn">로그아웃</button>');
         m.push('</div>');
         body.insertAdjacentHTML('afterbegin', m.join(''));
+        $('#logoutBtn').onclick = logout;
         $$('#setBody [data-sec]').forEach(function (b) { b.onclick = function () { openSec(b.dataset.sec); }; });
         openSec(setSec && cards[setSec] ? setSec : null, true);
         markDirtySecs();
@@ -1844,9 +1864,7 @@
             try { await Core.api(''); toast('토큰을 바꿨어요'); } catch (e) { Core.token(old); toast('이 토큰으로는 저장소에 접근할 수 없어요', 3000); }
         };
         $('#tokCopy').onclick = function () { copy(Core.token()); };
-        $('#tokClear').onclick = async function () {
-            if (await confirmBox('이 기기에서 토큰을 지울까요?', '지우기', true)) { Core.token(''); draft = null; startSetup(); }
-        };
+        $('#tokClear').onclick = logout;
         $('#keyShow').onclick = function () { this.textContent = Core.keyText(); };
         $('#fsSel').onchange = function (e) { e.stopPropagation(); chatFS(this.value); toast('글자 크기를 바꿨어요'); };
         $('#pushOn').onclick = function () { pushOn(); };
