@@ -279,7 +279,11 @@
         if (login) { $('#stepToken').hidden = $('#stepNewKey').hidden = $('#stepPasteKey').hidden = true; if (!$('#loginId').value) $('#loginId').value = lsGet('login_id'); }
         else setupStep(1);
     }
-    $('#toToken').onclick = function () { setupMode('token'); };
+    $('#toToken').onclick = function () {
+        setupMode('token');
+        // 이 기기에 토큰이 이미 있으면 바로 열쇠 단계로
+        if (Core.token()) { setupStep(2, 'wait'); checkKeyStep().catch(function (e) { setupStep(1); $('#tokenErr').textContent = errMsg(e); }); }
+    };
     $('#toLogin').onclick = function () { setupMode('login'); };
     $('#stepLogin').onsubmit = async function (e) {
         e.preventDefault();
@@ -318,8 +322,7 @@
         $$('#setup .repo-name').forEach(function (e) { e.textContent = repo; });
         $$('#setup .repo-only').forEach(function (e) { e.textContent = repo.split('/')[1] || repo; });
         $('#secretNew').href = 'https://github.com/' + repo + '/settings/secrets/actions/new';
-        setupMode(Core.token() ? 'token' : 'login');
-        if (Core.token()) { setupStep(2, 'wait'); checkKeyStep().catch(function (e) { setupStep(1); $('#tokenErr').textContent = errMsg(e); }); }
+        setupMode('login');   // 처음 화면은 언제나 아이디 · 비밀번호
     }
     // 보기 / 붙여넣기
     $('#setup').addEventListener('click', function (e) {
