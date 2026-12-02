@@ -1066,18 +1066,19 @@ def notify(patch):
     if not subs or not v.get('d'):
         return
     cfg = load(CONFIG, None) or {}
+    # 보낼 알림 목록 [(내용, 태그)]. 메시지는 말풍선마다 하나씩, 태그를 다르게 해서 서로 덮어쓰지 않게
     if patch.get('ping'):
-        body, tag = '🔔 알림이 잘 와요', 'ping'
+        items = [('🔔 알림이 잘 와요', 'ping')]
     elif patch.get('chat'):
-        body = '\n'.join('사진' if PHOTO.fullmatch(r['text']) else ('📞 ' + r['text'].strip('[] ') + '이 왔어요') if CALL.fullmatch(r['text']) else r['text']
-                         for r in patch['chat'])
-        tag = 'chat'
+        items = [('사진' if PHOTO.fullmatch(r['text']) else ('📞 ' + r['text'].strip('[] ') + '이 왔어요') if CALL.fullmatch(r['text']) else r['text'],
+                  'chat-' + str(r.get('id') or i))
+                 for i, r in enumerate(patch['chat'])]
     elif patch.get('letter'):
-        body, tag = '✉ 오늘의 편지가 도착했어요', 'letter'
+        items = [('✉ 오늘의 편지가 도착했어요', 'letter')]
     elif patch.get('reply'):
-        body, tag = '✉ 편지에 답글이 왔어요', 'letter'
+        items = [('✉ 편지에 답글이 왔어요', 'letter')]
     elif patch.get('rp'):
-        body, tag = clip(re.sub(r'\*[^*]*\*', '', patch['rp'][0]['text']).strip() or '…', 80), 'rp'
+        items = [(clip(re.sub(r'\*[^*]*\*', '', patch['rp'][0]['text']).strip() or '…', 80), 'rp')]
     else:
         return
     from cryptography.hazmat.primitives import serialization
@@ -1089,15 +1090,22 @@ def notify(patch):
         serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption())
     vapid = Vapid.from_pem(pem)
     owner = (os.environ.get('GITHUB_REPOSITORY') or '').split('/')[0]
-    n = len(patch.get('chat') or []) or 1
-    for sub in subs:
-        msg = body if sub.get('preview', True) else '새 메시지가 왔어요'
-        payload = json.dumps({'title': C(cfg, 'ai_name'), 'body': clip(msg, 180), 'tag': tag, 'url': './', 'badge': n}, ensure_ascii=False)
-        try:
-            webpush({'endpoint': sub['endpoint'], 'keys': sub['keys']}, payload, vapid_private_key=vapid,
-                    vapid_claims={'sub': f'https://{owner}.github.io' if owner else 'https://github.com'}, ttl=86400, timeout=20)
-        except Exception as e:
-            print(f'[알림 실패] {type(e).__name__}')       # 내용·주소는 찍지 않음
+    claims = {'sub': f'https://{owner}.github.io' if owner else 'https://github.com'}
+    dead = set()
+    for i, (body, tag) in enumerate(items):       # 말풍선 순서대로
+        if i:
+            time.sleep(0.8)                         # 너무 붙여 보내면 순서가 뒤바뀌거나 묶일 수 있어서
+        for k, sub in enumerate(subs):
+            if k in dead:
+                continue
+            msg = body if sub.get('preview', True) else '새 메시지가 왔어요'
+            payload = json.dumps({'title': C(cfg, 'ai_name'), 'body': clip(msg, 180), 'tag': tag, 'url': './', 'badge': i + 1}, ensure_ascii=False)
+            try:
+                webpush({'endpoint': sub['endpoint'], 'keys': sub['keys']}, payload, vapid_private_key=vapid,
+                        vapid_claims=dict(claims), ttl=86400, timeout=20)
+            except Exception as e:
+                dead.add(k)                         # 안 되는 기기엔 남은 말풍선을 더 보내지 않음
+                print(f'[알림 실패] {type(e).__name__}')   # 내용·주소는 찍지 않음
 
 
 # ---------------------------------------------------------------- 편지 · 답글
