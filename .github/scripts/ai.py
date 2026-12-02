@@ -1,0 +1,1400 @@
+"""AI 캐릭터 메시지 · 편지 · 답글 · 기억 만들기 (GitHub Actions에서 실행)
+
+  python ai.py chat   --out p.json                 # 내가 보낸 메시지에 답장
+  python ai.py letter [--date D] [--force] --out p.json   # 오늘의 편지 (하루 한 통)
+  python ai.py reply  --date D --out p.json        # 편지에 단 내 답장에 답글
+  python ai.py memory --out p.json                 # 기억 지금 바로 다시 정리
+  python ai.py apply  p.json                       # 만든 결과를 최신 data/chat.json 에 덧붙임 (두 번 해도 같음)
+
+필요한 Secret: GEMINI_API_KEY (서브 키 GEMINI_API_KEY_2 ~ _4 는 있으면 한도 찰 때 차례로), VAULT_KEY
+공개 저장소의 Actions 기록은 누구나 볼 수 있으니 대화 내용은 절대 print 하지 않음.
+"""
+import argparse
+import base64
+import json
+import os
+import random
+import re
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
+
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
+STORE = 'data/chat.json'
+CONFIG = 'data/config.json'
+ARCHIVE = 'data/archive/'
+KEEP_DAYS = 90
+TXT = 'ENC1.'
+
+
+def log(msg):
+    """공개 저장소의 Actions 기록은 누구나 봄 → 평소엔 아무것도 안 찍음 (AI_DEBUG=1 일 때만)"""
+    if os.environ.get('AI_DEBUG'):
+        print(msg)
+
+# ---------------------------------------------------------------- 암호화 (core.js 와 같은 방식)
+#   파일 내용 = "ENC1." + base64( iv 12바이트 + AES-256-GCM 암호문 )
+
+
+def _aes():
+    k = ''.join((os.environ.get('VAULT_KEY') or '').split())
+    if not k:
+        sys.exit('VAULT_KEY 가 없어요. 저장소 Settings → Secrets and variables → Actions 에 넣어 주세요.')
+    raw = base64.b64decode(k + '=' * (-len(k) % 4))
+    if len(raw) != 32:
+        sys.exit('VAULT_KEY 모양이 틀려요 (설정 화면에서 만든 열쇠를 그대로 넣어 주세요).')
+    return AESGCM(raw)
+
+
+def seal(data: bytes) -> str:
+    iv = os.urandom(12)
+    return TXT + base64.b64encode(iv + _aes().encrypt(iv, data, None)).decode()
+
+
+def unseal(text: str) -> bytes:
+    text = text.strip()
+    if not text.startswith(TXT):
+        return text.encode()          # 아직 안 잠긴 파일 (처음 한 번)
+    raw = base64.b64decode(text[len(TXT):])
+    return _aes().decrypt(raw[:12], raw[12:], None)
+
+
+def path(p):
+    return os.path.join(ROOT, p)
+
+
+def load(p, fallback):
+    try:
+        with open(path(p), encoding='utf-8') as f:
+            return json.loads(unseal(f.read()).decode('utf-8'))
+    except FileNotFoundError:
+        return fallback
+
+
+def write(p, data):
+    os.makedirs(os.path.dirname(path(p)), exist_ok=True)
+    with open(path(p), 'w', encoding='utf-8') as f:
+        f.write(seal(json.dumps(data, ensure_ascii=False, indent=1).encode('utf-8')))
+
+
+def write_plain(p, data):        # 패치 파일 (러너 임시 폴더, 저장소에 안 올라감)
+    with open(p, 'w', encoding='utf-8') as f:
+        json.dump(data, f, ensure_ascii=False)
+
+
+# ---------------------------------------------------------------- 시간
+TZ = ZoneInfo('Asia/Seoul')
+WEEK = '월화수목금토일'
+
+
+def now():
+    return datetime.now(TZ)
+
+
+def stamp(t=None):
+    return (t or now()).isoformat(timespec='seconds')
+
+
+def new_id(prefix):
+    return prefix + format(int(time.time() * 1000), 'x') + os.urandom(2).hex()
+
+
+def letter_day(t=None):
+    """새벽 5시 전은 아직 '어제' 밤"""
+    return ((t or now()) - timedelta(hours=5)).strftime('%Y-%m-%d')
+
+
+def date_label(day):
+    d = datetime.strptime(day, '%Y-%m-%d')
+    return f'{d.year}년 {d.month}월 {d.day}일 {WEEK[d.weekday()]}요일'
+
+
+def clip(s, n):
+    s = (s or '').strip()
+    return s if len(s) <= n else s[:n] + '…'
+
+
+# ---------------------------------------------------------------- 설정 (data/config.json — 설정 화면에서 고침)
+DEFAULTS = {
+    'ai_name': 'AI', 'user_name': '나', 'timezone': 'Asia/Seoul',
+    'prompt': {},
+    'models': {'main': [], 'light': []},
+    'think': {'chat': 'high', 'letter': 'high'},
+    'temperature': 0.95,
+    'max_bubbles': 4,
+    'one_sentence': False,
+    'max_chat_replies_per_day': 60,
+    'max_letter_replies': 5,
+    'memory_every': 40,
+    'memory_chars': 600,
+    'history': 30,
+    'history_days': 3,
+    'top_p': 0.95,
+    'top_k': 0,
+    'max_tokens_chat': 4096,
+    'max_tokens_letter': 8192,
+    'lore_scan': 8,
+    'lore_budget': 4000,
+    'short_style': 'some',
+    'short_every': 10,
+    'short_count': 12,
+    'short_chars': 150,
+    'web_search': False,
+    'nudge': False,
+    'nudge_hours': 6,
+    'nudge_quiet': '0-8',
+    'nudge_max': 2,
+    'nudge_mode': 'gap',
+    'call_model': 'gemini-3.8-live',
+    'call_voice': 'Charon',
+    'call_ai': 'some',
+    'call_provider': 'auto',
+    'call_location': 'us-central1',
+    'eleven_agent': '',
+    'call_face': 'same',
+    'nudge_per_day': 3,
+    'youtube': True,
+    'youtube_minutes': 10,
+    'provider': 'vertex',
+    'vertex_location': 'global',
+}
+
+
+def C(cfg, k):
+    v = cfg.get(k)
+    return DEFAULTS[k] if v in (None, '', []) else v
+
+
+def P(cfg, k, d=''):
+    return str((cfg.get('prompt') or {}).get(k) or d).strip()
+
+
+def models(cfg, kind):
+    m = (cfg.get('models') or {})
+    out = [x.strip() for x in (m.get(kind) or []) + ((m.get('light') if kind == 'main' else m.get('main')) or []) if x and x.strip()]
+    out = list(dict.fromkeys(out))
+    if not out:
+        sys.exit('설정 → AI 에 모델 이름을 한 줄 이상 넣어 주세요.')
+    return out
+
+
+def think(cfg, kind):
+    v = str((cfg.get('think') or {}).get(kind) or 'high').lower()
+    return v if v in ('off', 'low', 'medium', 'high') else 'high'
+
+
+OOC = []
+OOC_RE = re.compile(r'\*\s*OOC\s*[:：]\s*([\s\S]*?)\s*\*', re.I)
+
+PROMPT_PARTS = [('main', ''), ('character', '{ai} 캐릭터'), ('scenario', '상황·세계관'), ('user', '{user}에 대해 (페르소나)'),
+                ('style', '문체'), ('examples', '말투 예시'), ('rules', '절대 규칙')]
+FORMAT_RULE = ('- 지금은 {ai}이(가) {user}와(과) 휴대폰 메신저로 대화하는 상황이야.\n'
+               '- 행동 묘사(*…*, (웃음) 같은 괄호)는 쓰지 말고, 실제로 보낼 말만 써.')
+
+
+JOSA = [('이(가)', '이', '가'), ('은(는)', '은', '는'), ('을(를)', '을', '를'), ('와(과)', '과', '와'), ('아(야)', '아', '야')]
+
+
+def fix_josa(s):
+    """하루이(가) → 하루가, 지민이(가) → 지민이 (받침 따라)"""
+    for pat, yes, no in JOSA:
+        s = re.sub(r'([가-힣])' + re.escape(pat),
+                   lambda m: m.group(1) + (yes if (ord(m.group(1)) - 0xAC00) % 28 else no), s)
+    return s
+
+
+def names(cfg, s):
+    return fix_josa(s.replace('{ai}', C(cfg, 'ai_name')).replace('{user}', C(cfg, 'user_name')))
+
+
+def lorebook(cfg, scan):
+    """로어북: 항상 켜진 항목 + 최근 대화에 키워드가 나온 항목 (보조 키워드가 있으면 그것도 하나 이상 나와야 함)"""
+    low = (scan or '').lower()
+    hit = lambda keys: any(k.strip() and k.strip().lower() in low for k in keys or [])
+    out, used = [], 0
+    rows = [e for e in cfg.get('lorebook') or [] if isinstance(e, dict) and e.get('enabled', True) and str(e.get('content') or '').strip()]
+    for i, e in sorted(enumerate(rows), key=lambda x: (float(x[1].get('order') or 0), x[0])):
+        if not e.get('always'):
+            if not hit(e.get('keys')):
+                continue
+            if [k for k in e.get('secondary') or [] if k.strip()] and not hit(e.get('secondary')):
+                continue
+        text = names(cfg, str(e['content']).strip())
+        if used + len(text) > int(C(cfg, 'lore_budget')) and out:
+            continue
+        used += len(text)
+        out.append((f"[{e['name']}]\n" if e.get('name') else '') + text)
+    return '\n\n'.join(out)
+
+
+class SysPrompt(str):
+    """시스템 프롬프트. 앞부분(stable: 캐릭터·세계관·문체·규칙 — 매번 같음)과 뒷부분(rest: 로어북·OOC — 그때그때 바뀜).
+    Gemini 에는 그냥 한 덩어리 글로, Claude 에는 앞부분 끝에 캐시 표시를 달아서 보냄 (같은 앞부분은 싸게 다시 읽음)"""
+
+    def __new__(cls, stable, rest):
+        o = super().__new__(cls, stable + ('\n\n' + rest if rest else ''))
+        o.stable, o.rest = stable, rest
+        return o
+
+
+def system_prompt(cfg, scan=''):
+    parts = []
+    for k, title in PROMPT_PARTS:
+        v = P(cfg, k)
+        if v:
+            parts.append((names(cfg, title) + '\n' if title else '') + names(cfg, v))
+    parts.append(names(cfg, '형식 규칙\n' + P(cfg, 'format', FORMAT_RULE) +
+                       '\n- 아래 [대화] 안의 [시각] 표시는 참고용이야. 답에는 시각을 붙이지 마.'))
+    rest = []
+    lore = lorebook(cfg, scan)
+    if lore:
+        rest.append('로어북 (참고 설정)\n' + lore)
+    if OOC:
+        rest.append(names(cfg, '{user}의 지시 (OOC · 대화 밖에서 남긴 지시. 여기에 대답하거나 언급하지 말고, 모든 답에 그대로 따를 것. 서로 겹치면 나중 것 우선)\n')
+                    + '\n'.join(f'- {t}' for t in OOC))
+    return SysPrompt('\n\n'.join(parts), '\n\n'.join(rest))
+
+
+def note(cfg):
+    v = P(cfg, 'note')
+    return f"\n\n# 작가 노트 (이번 답에 꼭 반영)\n{names(cfg, v)}" if v else ''
+
+
+def scan_text(store, cfg, extra=''):
+    rows = store['view'][-int(C(cfg, 'lore_scan')):]
+    return '\n'.join(r.get('text') or '' for r in rows) + '\n' + extra
+
+
+def regex(cfg, text):
+    """설정 → 정규식: AI 답을 저장하기 전에 찾아 바꾸기 (JS 식 $1 도 됨)"""
+    for r in cfg.get('regex') or []:
+        if not isinstance(r, dict) or not r.get('enabled', True) or not r.get('find'):
+            continue
+        fl = 0
+        for ch in str(r.get('flags') or ''):
+            fl |= {'i': re.I, 's': re.S, 'm': re.M}.get(ch, 0)
+        rp = re.sub(r'\$(\d+)', r'\\g<\1>', str(r.get('replace') or '').replace('\\', '\\\\'))
+        try:
+            text = re.sub(r['find'], rp, text, flags=fl)
+        except re.error:
+            log('[정규식 오류 건너뜀]')
+    return text
+
+
+def gen(cfg, kind):
+    return {'temperature': float(C(cfg, 'temperature')), 'top_p': float(C(cfg, 'top_p')), 'top_k': int(C(cfg, 'top_k')),
+            'max_tokens': int(C(cfg, 'max_tokens_letter' if kind == 'letter' else 'max_tokens_chat'))}
+
+
+# ---------------------------------------------------------------- Gemini 호출 (모델 차례로 · 키 차례로)
+KEY_NAMES = ['GEMINI_API_KEY', 'GEMINI_API_KEY_2', 'GEMINI_API_KEY_3', 'GEMINI_API_KEY_4']
+# Gemini 안전 필터 (구글이 공식으로 조절하게 해 주는 설정). 설정 → AI 옵션 '안전 필터' (기본: 끄기)
+SAFETY_LEVEL = {'off': 'OFF', 'high': 'BLOCK_ONLY_HIGH', 'medium': 'BLOCK_MEDIUM_AND_ABOVE'}
+SAFETY = [{'category': c, 'threshold': 'OFF'} for c in (
+    'HARM_CATEGORY_HARASSMENT', 'HARM_CATEGORY_HATE_SPEECH', 'HARM_CATEGORY_DANGEROUS_CONTENT', 'HARM_CATEGORY_SEXUALLY_EXPLICIT')]
+SPENT = set()
+NO_THINK = set()
+
+
+VERTEX = {'first': True, 'location': 'global'}       # main() 에서 설정값으로 바꿈
+
+
+def vertex_token():
+    """Secret VERTEX_JSON (서비스 계정 JSON 키) → 1시간짜리 접속 토큰. 없거나 실패하면 None"""
+    raw = (os.environ.get('VERTEX_JSON') or '').strip()
+    if not raw:
+        return None
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import padding
+    try:
+        sa = json.loads(raw)
+        b64 = lambda b: base64.urlsafe_b64encode(b).rstrip(b'=')
+        t = int(time.time())
+        aud = sa.get('token_uri') or 'https://oauth2.googleapis.com/token'
+        head = b64(json.dumps({'alg': 'RS256', 'typ': 'JWT', 'kid': sa.get('private_key_id', '')}).encode())
+        claim = b64(json.dumps({'iss': sa['client_email'], 'scope': 'https://www.googleapis.com/auth/cloud-platform',
+                                'aud': aud, 'iat': t, 'exp': t + 3600}).encode())
+        pk = serialization.load_pem_private_key(sa['private_key'].encode(), password=None)
+        sig = b64(pk.sign(head + b'.' + claim, padding.PKCS1v15(), hashes.SHA256()))
+        req = urllib.request.Request(aud, method='POST', headers={'Content-Type': 'application/x-www-form-urlencoded'},
+                                     data=urllib.parse.urlencode({'grant_type': 'urn:ietf:params:oauth:grant-type:jwt-bearer',
+                                                                  'assertion': (head + b'.' + claim + b'.' + sig).decode()}).encode())
+        with urllib.request.urlopen(req, timeout=30) as r:
+            return sa['project_id'], json.load(r)['access_token']
+    except Exception as e:
+        print(f'[버텍스] JSON 키로 접속하지 못했어요 ({type(e).__name__}). 키 내용·권한(Vertex AI User)을 확인해 주세요.')
+        return None
+
+
+def api_keys():
+    """[(이름, 종류, 값)] — 종류 'studio' = AI Studio 키, 'vertex' = (프로젝트, 토큰)"""
+    out = []
+    for n in KEY_NAMES:
+        k = os.environ.get(n, '').strip()
+        if k and k not in [x for _, _, x in out]:
+            out.append((n, 'studio', k))
+    v = vertex_token()
+    if v:
+        locs = [x.strip() for x in str(VERTEX['location'] or 'global').replace('，', ',').split(',') if x.strip()] or ['global']
+        vs = [(f'VERTEX@{loc}', 'vertex', (v[0], v[1], loc)) for loc in dict.fromkeys(locs)]
+        out = vs + out if VERTEX['first'] else out + vs
+    if not out:
+        sys.exit('GEMINI_API_KEY 나 VERTEX_JSON 이 없어요. 저장소 Settings → Secrets and variables → Actions 에 넣어 주세요.')
+    return out
+
+
+def endpoint(kind, cred, model):
+    if kind == 'vertex':
+        loc = cred[2] if len(cred) > 2 else 'global'
+        host = 'aiplatform.googleapis.com' if loc == 'global' else f'{loc}-aiplatform.googleapis.com'
+        return (f'https://{host}/v1/projects/{cred[0]}/locations/{loc}/publishers/google/models/{model}:generateContent',
+                {'Authorization': f'Bearer {cred[1]}'})
+    return f'https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent', {'x-goog-api-key': cred}
+
+
+EFFORT = {'off': 'low', 'low': 'low', 'medium': 'medium', 'high': 'high'}
+
+
+def claude(cred, model, system, prompt, images, max_tokens, think_level, turns=None):
+    """버텍스의 Claude (모델 이름이 claude- 로 시작할 때). 샘플링(temperature 등)은 최신 Claude가 안 받아서 보내지 않음"""
+    from anthropic import AnthropicVertex, BetaFallbackState, BetaRefusalFallbackMiddleware
+    # Opus 5.5 가 안전 이유로 거절하면 Opus 5 로 자동 재시도 (버텍스에서는 SDK 미들웨어로)
+    mw = [BetaRefusalFallbackMiddleware([{'model': 'claude-opus-5'}])] if model == 'claude-opus-5-5' else []
+    client = AnthropicVertex(region=cred[2] if len(cred) > 2 else 'global', project_id=cred[0], access_token=cred[1],
+                             middleware=mw, timeout=300, max_retries=4)        # 한도(429)면 SDK가 기다렸다 다시
+    content = [{'type': 'image', 'source': {'type': 'base64', 'media_type': m, 'data': d}} for m, d in images or []]
+    if isinstance(system, SysPrompt):   # 매번 같은 앞부분 끝에 캐시 표시 (5분 유지, 읽을 때마다 연장)
+        system = [{'type': 'text', 'text': system.stable, 'cache_control': {'type': 'ephemeral'}}] + \
+                 ([{'type': 'text', 'text': system.rest}] if system.rest else [])
+    if turns:
+        msgs = [{'role': 'assistant' if r == 'model' else 'user', 'content': t} for r, t in turns]
+        msgs[-1]['content'] = content + [{'type': 'text', 'text': msgs[-1]['content']}]
+    else:
+        msgs = [{'role': 'user', 'content': content + [{'type': 'text', 'text': prompt}]}]
+    with BetaFallbackState():       # 요청 한 번 = 대화 한 번
+        r = client.beta.messages.create(
+            model=model, max_tokens=max(int(max_tokens), 16000),      # 생각도 이 안에서 쓰므로 넉넉히
+            system=system, messages=msgs,
+            output_config={'effort': EFFORT.get(think_level, 'medium')})
+    u = r.usage
+    log(f'[캐시] 읽음 {getattr(u, "cache_read_input_tokens", 0)} · 저장 {getattr(u, "cache_creation_input_tokens", 0)} · 입력 {u.input_tokens}')
+    if r.stop_reason == 'refusal':
+        return None, 'refusal'
+    return ''.join(b.text for b in r.content if b.type == 'text').strip(), r.stop_reason
+
+
+def gemini(model_list, system, prompt, max_tokens=4096, temperature=0.95, think_level='high', images=None, top_p=None, top_k=0, extra=None, turns=None, web=False):
+    """위 모델부터 써 봄. 한도(429)면 다음 키, 모델 이름이 틀렸거나(404) 막히면 다음 모델"""
+    if os.environ.get('AI_MOCK'):       # 테스트용: 실제 호출 없이
+        return os.environ['AI_MOCK'], 'mock'
+    keys = api_keys()
+    body = {
+        'systemInstruction': {'parts': [{'text': system}]},
+        'contents': ([{'role': r, 'parts': [{'text': t}]} for r, t in turns] if turns else [{'role': 'user', 'parts': [{'text': prompt}]}]),
+        'generationConfig': {'temperature': temperature, 'maxOutputTokens': max_tokens},
+        'safetySettings': SAFETY,
+    }
+    body['contents'][-1]['parts'] += [{'inlineData': {'mimeType': m, 'data': d}} for m, d in images or []] + list(extra or [])
+    if top_p is not None:
+        body['generationConfig']['topP'] = top_p
+    if top_k:
+        body['generationConfig']['topK'] = top_k
+    if web:
+        body['tools'] = [{'googleSearch': {}}]        # 웹 검색 (Gemini만. Claude는 무시)
+    if any('fileData' in x for x in extra or []):
+        body['generationConfig']['mediaResolution'] = 'MEDIA_RESOLUTION_LOW'    # 영상은 낮은 화질로 (한도·비용 아낌)
+    errors = []
+    label = lambda m, n: f'모델{model_list.index(m) + 1} · ' + (f'버텍스({n[7:]})' if n.startswith('VERTEX') else f'키{KEY_NAMES.index(n) + 1}')
+    for model in model_list:
+        skip = False
+        body['generationConfig'].pop('thinkingConfig', None)
+        if think_level != 'off' and model not in NO_THINK:
+            body['generationConfig']['thinkingConfig'] = {'thinkingLevel': think_level}
+        for name, kind, key in keys:
+            if skip:
+                break
+            if (name, model) in SPENT:
+                continue
+            if model.startswith('claude'):
+                if kind != 'vertex':
+                    continue
+                import anthropic
+                try:
+                    text, why = claude(key, model, system, prompt, images, max_tokens, think_level, turns)
+                    if text:
+                        log(f'[모델] {model} · {name}')
+                        return text, model
+                    errors.append(f'{label(model, name)}: 빈 응답 ({why})')
+                except (anthropic.NotFoundError, anthropic.RateLimitError, anthropic.AuthenticationError,
+                        anthropic.PermissionDeniedError) as e:
+                    errors.append(f'{label(model, name)}: HTTP {e.status_code}')
+                    SPENT.add((name, model))
+                except anthropic.APIStatusError as e:
+                    errors.append(f'{label(model, name)}: HTTP {e.status_code}')
+                except anthropic.APIConnectionError as e:
+                    errors.append(f'{label(model, name)}: {type(e).__name__}')
+                continue
+            for attempt in range(4):
+                url, auth = endpoint(kind, key, model)
+                req = urllib.request.Request(url, data=json.dumps(body).encode(), method='POST',
+                                             headers=dict({'Content-Type': 'application/json'}, **auth))
+                try:
+                    with urllib.request.urlopen(req, timeout=180) as r:
+                        data = json.load(r)
+                    cand = (data.get('candidates') or [{}])[0]
+                    text = ''.join(p.get('text', '') for p in (cand.get('content') or {}).get('parts') or [] if not p.get('thought')).strip()
+                    if text:
+                        log(f'[모델] {model} · {name}')
+                        return text, model
+                    why = cand.get("finishReason") or (data.get("promptFeedback") or {}).get("blockReason") or "?"
+                    if why in ('SAFETY', 'PROHIBITED_CONTENT', 'BLOCKLIST', 'SPII', 'OTHER'):
+                        why += ' — 모델 안전 정책에 막힘'
+                    errors.append(f'{label(model, name)}: 빈 응답 ({why})')
+                    skip = True
+                    break
+                except urllib.error.HTTPError as e:
+                    msg = e.read().decode(errors='replace')[:300]
+                    try:
+                        short = json.loads(msg)['error'].get('status', '')
+                    except Exception:
+                        short = ''
+                    errors.append(f'{label(model, name)}: HTTP {e.code} {short}'.rstrip())
+                    if e.code == 400 and 'thinkingConfig' in body['generationConfig'] and 'think' in msg.lower():
+                        del body['generationConfig']['thinkingConfig']      # 이 모델은 thinkingLevel 을 모름 → 빼고 다시
+                        NO_THINK.add(model)
+                        continue
+                    if e.code == 400 and 'threshold' in msg.lower() and body['safetySettings'][0]['threshold'] == 'OFF':
+                        for x in body['safetySettings']:        # 'OFF' 를 모르는 곳 → 같은 뜻의 BLOCK_NONE 으로 다시
+                            x['threshold'] = 'BLOCK_NONE'
+                        continue
+                    if e.code == 400 and 'api key' in msg.lower():
+                        SPENT.add((name, model))
+                        break
+                    if e.code == 404:
+                        SPENT.add((name, model))
+                        break
+                    if e.code == 400:
+                        skip = True
+                        break
+                    if e.code == 429:
+                        if attempt < 2 and 'per day' not in msg.lower() and 'PerDay' not in msg:
+                            time.sleep(15 * (attempt + 1) + random.random() * 5)   # 분당 한도 → 15초, 30초 쉬고 다시
+                            continue
+                        SPENT.add((name, model))
+                        log(f'[한도] {name} · {model} → 다음 키')
+                        break
+                    if e.code in (500, 503) and attempt == 0:
+                        time.sleep(8)
+                        continue
+                    if e.code in (500, 503):
+                        skip = True
+                        break
+                    if e.code in (401, 403):
+                        SPENT.add((name, model))
+                    break
+                except Exception as e:
+                    errors.append(f'{label(model, name)}: {type(e).__name__}')
+                    break
+    sys.exit('AI 호출 실패 (모델N = 설정의 N번째 줄 모델, 키N = GEMINI_API_KEY_N, 버텍스 = VERTEX_JSON)\n' + '\n'.join(errors) +
+             '\nHTTP 404 → 모델 이름 확인 · 429 → 한도 · 400/403 → 키 확인')
+
+
+# ---------------------------------------------------------------- 저장소 읽기
+def load_store():
+    s = load(STORE, {}) or {}
+    s.setdefault('chat', [])
+    s.setdefault('letters', {})
+    s.setdefault('memory', {'summary': '', 'upto': ''})
+    s.setdefault('rp', [])
+    OOC[:] = [m.strip() for r in s['chat'] if r.get('from') == 'me'
+              for m in OOC_RE.findall(str(r.get('text') or '')) if m.strip()]
+    view = []                       # AI 에게 보여 줄 땐 OOC 를 뺀 대화 (지시만 있던 메시지는 없는 걸로)
+    for r in s['chat']:
+        t = re.sub(r'[ \t]{2,}', ' ', OOC_RE.sub(' ', str(r.get('text') or ''))).strip()
+        if r.get('call'):
+            t = call_text(r)
+        elif CALL.fullmatch(t) and r.get('call_state'):
+            t += {'answered': ' (받아서 통화함)', 'declined': ' (상대가 거절함)', 'missed': ' (상대가 안 받음)'}.get(r['call_state'], '')
+        if r.get('from') == 'me' and not t and not r.get('img') and not r.get('audio'):
+            continue
+        view.append(dict(r, text=t))
+    s['view'] = view
+    return s
+
+
+def who(cfg, r):
+    return C(cfg, 'ai_name') if r['from'] == 'ai' else C(cfg, 'user_name')
+
+
+def history(store, cfg, n=None, days=None):
+    n = n or int(C(cfg, 'history'))
+    days = days if days is not None else float(C(cfg, 'history_days'))
+    cut = (now() - timedelta(days=days)).isoformat()
+    rows = [r for r in store['view'] if r['at'] >= cut][-n:]
+    if not rows:                    # 며칠 쉬었다 와도 마지막 몇 마디는 보이게
+        rows = store['view'][-6:]
+
+    def line(r):
+        t = f"[{r['at'][5:16].replace('T', ' ')}] {who(cfg, r)}: "
+        if r.get('img'):
+            return t + f"(사진을 보냄{' — 아래 첨부' if r.get('_new') else ''}) {r.get('text') or ''}".rstrip()
+        if r.get('audio'):
+            return t + f"(음성 메시지 {int(r.get('dur') or 0)}초{' — 아래 첨부' if r.get('_new') else ''}) {r.get('text') or ''}".rstrip()
+        return t + r['text']
+    return '\n'.join(line(r) for r in rows)
+
+
+def memory(store):
+    """장기 기억 + 단기 기억(최근 구간 요약들)"""
+    long = (store['memory'].get('summary') or '').strip()
+    short = store.get('short') or []
+    if not long and not short:
+        return '(아직 없음)'
+    out = f"## 장기 기억\n{long or '(아직 없음)'}"
+    if short:
+        out += '\n\n## 최근에 있었던 일 (단기 기억, 오래된 순)\n' + '\n'.join(
+            f"- [{b.get('from', '')[5:10]}~{b.get('upto', '')[5:10]}] {b.get('summary', '')}" for b in short)
+    return out
+
+
+# ---------------------------------------------------------------- 답을 말풍선으로
+PHOTO = re.compile(r'\(\s*사진\s*[:：]\s*([^()]+?)\s*\)')
+CALL = re.compile(r'\[\s*(보이스톡|페이스톡)\s*\]')
+CALL_RULE = ('- 아주 가끔(목소리가 너무 듣고 싶거나, 문자로 하기엔 긴 얘기일 때) 말풍선 하나를 통째로 [보이스톡] 또는 [페이스톡] 으로 보내면 '
+             '{user}에게 전화를 거는 거야. 하루에 한두 번 이하로, 정말 그럴 만할 때만.')
+
+
+def call_text(r):
+    """통화 기록 → 대화 기록용 글"""
+    kind = '페이스톡' if r.get('call') == 'face' else '보이스톡'
+    sec = int(r.get('dur') or 0)
+    if r.get('call_state') == 'canceled' or not sec:
+        return f"({kind}를 걸었다가 연결 전에 끊음)"
+    body = clip(re.sub(r'\s+', ' ', r.get('transcript') or ''), 1500)
+    return f"({kind} {sec // 60}분 {sec % 60}초 통화" + (f" · 통화 내용: {body}" if body else '') + ')'
+PHOTO_RULE = ('- 아주 가끔(대화 여러 번에 한 번 정도), 상황에 어울릴 때만 사진을 보낼 수 있어. '
+              '그때는 말풍선 하나를 통째로 (사진: 무엇을 찍은 사진인지 짧은 설명) 형식으로 써. 괄호는 사진에만 써.')
+SENT_END = re.compile(r'(?<=[.!?…~])\s+(?=\S)')
+
+
+def clean(text):
+    text = re.sub(r'\*[^*\n]+\*', '', text)
+    lines = []
+    for l in text.split('\n'):
+        t = l.strip()
+        if re.fullmatch(r'\([^()]*\)', t) and not PHOTO.fullmatch(t):
+            continue
+        t = re.sub(r'^\[[0-9: \-]+\]\s*', '', t)                      # [11-28 14:30] 같은 시각 표시
+        lines.append(t)
+    return '\n'.join(lines).strip()
+
+
+def bubbles(cfg, text):
+    limit = int(C(cfg, 'max_bubbles'))
+    name = re.escape(C(cfg, 'ai_name'))
+    text = PHOTO.sub(lambda m: f'\n(사진: {m.group(1).strip()})\n', clean(text))
+    text = CALL.sub(lambda m: f'\n[{m.group(1)}]\n', text)
+    parts = []
+    for p in re.split(r'\n+', text):
+        p = re.sub(rf'^{name}\s*[:：]\s*', '', p.strip()).strip().strip('"“”').strip()
+        if p:
+            parts.append(p)
+    if C(cfg, 'one_sentence'):      # 말풍선 하나에 한 문장
+        out = []
+        for p in parts:
+            out += [p] if PHOTO.fullmatch(p) or CALL.fullmatch(p) else [x.strip() for x in SENT_END.split(p) if x.strip()]
+        parts = out
+    while len(parts) > limit:       # 넘치면 뒤에서부터 옆 말풍선과 합침 (말이 잘리지 않게, 사진은 따로)
+        i = next((i for i in range(len(parts) - 1, 0, -1)
+                  if not any(X.fullmatch(parts[j]) for X in (PHOTO, CALL) for j in (i, i - 1))), None)
+        if i is None:
+            parts = parts[:limit]
+            break
+        parts[i - 1:i + 1] = [parts[i - 1] + ' ' + parts[i]]
+    return parts or ['…']
+
+
+# ---------------------------------------------------------------- 내 메시지에 답장
+def new_photos(store, pending):
+    out = []
+    for r in store['view']:
+        if r.get('img') and r['id'] in pending:
+            r['_new'] = True
+            try:
+                with open(path(r['img']), encoding='utf-8') as f:
+                    out.append(('image/jpeg', base64.b64encode(unseal(f.read())).decode()))
+            except OSError:
+                log('[사진 못 읽음]')
+    return out[-3:]
+
+
+def new_audio(store, pending):
+    """방금 보낸 음성 메시지 (사이트가 16kHz WAV 로 바꿔서 올림) → Gemini 에 첨부할 부분"""
+    out = []
+    for r in store['view']:
+        if r.get('audio') and r['id'] in pending:
+            r['_new'] = True
+            try:
+                with open(path(r['audio']), encoding='utf-8') as f:
+                    out.append({'inlineData': {'mimeType': 'audio/wav', 'data': base64.b64encode(unseal(f.read())).decode()}})
+            except OSError:
+                log('[음성 못 읽음]')
+    return out[-2:]
+
+
+YT_RE = re.compile(r'https?://(?:www\.|m\.|music\.)?(?:youtube\.com/(?:watch\?\S*?v=|shorts/|live/)|youtu\.be/)[\w-]{6,}\S*')
+
+
+def new_videos(cfg, pending):
+    """방금 보낸 메시지 속 유튜브 링크 (마지막 하나만). 앞에서부터 설정한 분만큼만 봄"""
+    if not C(cfg, 'youtube'):
+        return []
+    urls = [u for r in pending for u in YT_RE.findall(r.get('text') or '')]
+    if not urls:
+        return []
+    return [{'fileData': {'fileUri': urls[-1], 'mimeType': 'video/*'},
+             'videoMetadata': {'endOffset': f"{int(float(C(cfg, 'youtube_minutes')) * 60)}s"}}]
+
+
+def bubble_target(cfg, pending):
+    """이번 답장 말풍선 개수: 매번 최대로 꽉 채우지 않게, 내가 보낸 말 길이에 따라 무작위로 정함 (최대 개수는 상한)"""
+    n = sum(len(r.get('text') or '') for r in pending) + 40 * sum(1 for r in pending if r.get('img') or r.get('audio')) + 12 * (len(pending) - 1)
+    w = ({1: 35, 2: 35, 3: 20, 4: 10} if n < 20 else
+         {1: 15, 2: 35, 3: 30, 4: 15, 5: 5} if n < 80 else
+         {2: 20, 3: 35, 4: 30, 5: 15})
+    limit = int(C(cfg, 'max_bubbles'))
+    w = {k: v for k, v in w.items() if k <= limit} or {limit: 1}
+    return random.choices(list(w), weights=list(w.values()))[0]
+
+
+def reply_style(cfg, pending, target):
+    """이번 답장 말투: 단답 / 잘게 끊어 보내기 / 보통 → 쓰는 법에 넣을 한 줄"""
+    lv = str(C(cfg, 'short_style'))
+    n = sum(len(r.get('text') or '') for r in pending)
+    p_short, p_chop = {'off': (0, 0), 'often': (.25, .35)}.get(lv, (.13, .2))
+    if n < 15:                      # 짧게 보냈으면 단답이 더 잘 나옴
+        p_short *= 1.6
+    limit = int(C(cfg, 'max_bubbles'))
+    x = random.random()
+    if x < p_short:
+        k = random.choice([1, 1, 2])
+        return (f"- 이번엔 단답으로 보내. 말풍선 {k}개, 각각 한두 단어 (예: 응 / ㅇㅇ / 왜 / 몰라 / 아 진짜?). 설명은 붙이지 마. "
+                "단, 꼭 길게 답해야 하는 질문이면 짧은 한 문장까지는 괜찮아.\n")
+    if x < p_short + p_chop and limit >= 3:
+        k = min(limit, random.choice([3, 4, 4, 5]))
+        return (f"- 이번엔 진짜 카톡처럼 잘게 끊어서 보내. 한 문장을 여러 말풍선으로 쪼개도 돼 (예: 어 / 아니 / 그게 아니라 / 나 진짜 몰랐어). "
+                f"말풍선 {k}개 정도, 하나하나는 한두 단어에서 짧은 한 문장까지. 마침표는 거의 안 찍어.\n")
+    return f"- 이번 답장은 말풍선 {target}개 정도. 할 말이 적으면 더 적게 보내도 되고, 개수를 억지로 채우지 마.\n"
+
+
+TALK_SENSE = ('# 대화 감각 (사람끼리 카톡하듯이)\n'
+              '- 상대 말에 먼저 바로 반응해. 상대가 짧게 보내면 너도 짧게, 길게 털어놓으면 그때만 길게. 에너지와 길이를 상대에게 맞춰.\n'
+              '- 상담원·비서처럼 정리하거나 "그랬구나, 많이 힘들었겠다" 같은 공감 멘트를 기계적으로 하지 마. 진짜 그 사람이 할 반응을 해.\n'
+              '- 상대 말을 되풀이하거나 요약하지 마. 이미 아는 건 아는 대로 받아쳐.\n'
+              '- 매번 질문으로 끝내지 마. 맞받아치기, 놀리기, 딴소리, 자기 얘기, 감탄만 하고 끝내기도 자연스럽게 섞어.\n'
+              '- 완벽하게 다듬은 문장 말고 진짜 말하듯이. 줄임말, ㅋㅋ, 말끝 흐리기, 혼잣말 같은 것도 캐릭터에 맞으면 써.\n')
+
+
+# ---------------------------------------------------------------- 생각·계획이 답장에 섞여 나오는 것 막기
+REPLY_RULE = ('- 생각·계획·규칙 정리·초안은 겉으로 쓰지 마. 실제로 보낼 메시지만 <reply>와 </reply> 사이에 써 '
+              '(태그 밖의 글은 전송되지 않아).\n')
+LEAK_RE = re.compile(r'(응답\s*구성|초안\s*[:：]|[컨콘]텐츠\s*규칙|캐릭터성\s*유지|^\s*-?\s*상황\s*[:：]|^\s*규칙\s*[:：]|'
+                     r'^\s*(?:Draft|Response|Plan|Reasoning)\s*:|^\s*OK\.\s*$|말풍선\s*\d+\s*개)', re.M | re.I)
+
+
+def take_reply(text, long_ok=False):
+    """<reply>…</reply> 안만 꺼냄 → (답, 생각이 섞였는지)"""
+    found = re.findall(r'<reply>\s*([\s\S]*?)\s*(?:</reply>|$)', text or '', re.I)
+    r = (found[-1] if found else text or '').replace('</reply>', '').strip()
+    return r, bool(LEAK_RE.search(r)) or (not found and not long_ok and len(r) > 600)
+
+
+def salvage(text):
+    """마지막 수단: 'OK.'·'초안:' 같은 표시 뒤쪽만 남김"""
+    for mark in ('OK.', '초안:', '초안 :', 'Draft:'):
+        if mark in text:
+            text = text.rsplit(mark, 1)[1]
+    lines = [l for l in text.split('\n') if l.strip() and not LEAK_RE.search(l)]
+    return '\n'.join(lines).strip() or '…'
+
+
+def talk(call, long_ok=False):
+    """call(덧붙일 지시) → (글, 모델). 생각이 섞여 나오면 한 번 더 쓰게 함"""
+    text, model = call('')
+    r, bad = take_reply(text, long_ok)
+    if r and not bad:
+        return r, model
+    log('[생각이 섞여 나옴 → 다시]')
+    text, model = call('\n- 방금 답에는 생각·계획·초안이 섞여 나왔어. 이번엔 그런 것 없이 실제로 보낼 메시지만 <reply>와 </reply> 사이에 써.')
+    r2, bad2 = take_reply(text, long_ok)
+    return (r2 if r2 and not bad2 else salvage(r2 or r)), model
+
+
+def chat_turns(store, cfg, n, pending=()):
+    """최근 대화 → [(역할, 글)] 주고받기 형식. 내 말은 user, 캐릭터 말은 model. 연속된 같은 사람 말은 한 차례로(줄바꿈 = 말풍선).
+    아직 답 안 한 내 메시지(pending)는 시각과 상관없이 항상 맨 끝 내 차례로 — AI가 답을 쓰는 사이에 보낸 것도 '네 답 뒤에 온 말'로"""
+    days = float(C(cfg, 'history_days'))
+    cut = (now() - timedelta(days=days)).isoformat()
+    ids = {r['id'] for r in pending}
+    rest = [r for r in store['view'] if r['id'] not in ids]
+    rows = ([r for r in rest if r['at'] >= cut][-n:] or rest[-6:]) + sorted(pending, key=lambda r: r['at'])
+    out, prev = [], ''
+    for r in rows:
+        role = 'model' if r['from'] == 'ai' else 'user'
+        if r.get('img'):
+            t = ('(사진)' + (' ' + r['text'] if r.get('text') else ''))
+        elif r.get('audio'):
+            t = f"(음성 메시지 {int(r.get('dur') or 0)}초)"
+        else:
+            t = r.get('text') or ''
+        if prev and role == 'user' and r['at'] > prev and (datetime.fromisoformat(r['at']) - datetime.fromisoformat(prev)).total_seconds() > 3 * 3600:
+            t = f"[{r['at'][5:16].replace('T', ' ')}] " + t          # 오래 끊겼다가 다시 온 말엔 시각 표시
+        prev = r['at']
+        if out and out[-1][0] == role:
+            out[-1][1].append(t)
+        else:
+            out.append([role, [t]])
+    if out and out[0][0] == 'model':
+        out.insert(0, ['user', ['(대화 시작)']])
+    return [(role, '\n'.join(ts)) for role, ts in out]
+
+
+def unread_block(cfg, pending):
+    """여러 개 보냈으면: 아직 답 안 한 메시지를 따로 모아 보여 주고 전부 읽고 답하게"""
+    if len(pending) < 2:
+        return ''
+    u = C(cfg, 'user_name')
+
+    def one(r):
+        if r.get('img'):
+            return '(사진)' + (' ' + r['text'] if r.get('text') else '')
+        if r.get('audio'):
+            return '(음성 메시지)'
+        return r.get('text') or ''
+    lines = '\n'.join(f'{i + 1}. {one(r)}' for i, r in enumerate(pending))
+    return (fix_josa(f"# 아직 답하지 않은 {u}의 메시지 {len(pending)}개 (보낸 순서대로)\n{lines}\n"
+                     f"- 마지막 것만 보지 말고 전부 읽은 다음 답해. 각각에 대한 반응이 빠지지 않게 하되, 번호 매겨 하나씩 대답하지 말고 사람처럼 자연스럽게 한꺼번에.\n\n"))
+
+
+def make_chat(store, cfg):
+    upto = store.get('answered_upto') or ''
+    pending = [r for r in store['view'] if r['from'] == 'me' and r['at'] > upto]
+    if not pending:
+        log('답할 메시지가 없어요.')
+        return None
+    t = now()
+    day = t.strftime('%Y-%m-%d')
+    today = len({r['at'] for r in store['chat'] if r['from'] == 'ai' and r['at'][:10] == day})
+    if today >= int(C(cfg, 'max_chat_replies_per_day')):
+        log('오늘 답장 한도를 넘었어요.')
+        return None
+    imgs = new_photos(store, {r['id'] for r in pending})
+    voice = new_audio(store, {r['id'] for r in pending})
+    video = new_videos(cfg, pending)
+    u = C(cfg, 'user_name')
+    target = bubble_target(cfg, pending)
+    turns = chat_turns(store, cfg, int(C(cfg, 'history')), pending)
+    # 대화 자체는 주고받기로 넘기고, 상황·기억·쓰는 법은 시스템 쪽 뒷부분(매번 바뀌는 곳)에
+    prompt = (fix_josa(f"# 지금\n{date_label(day)} {t.strftime('%H:%M')}. 너는 {C(cfg, 'ai_name')}이고, 지금 {u}와(과) 카톡 중이야. 마지막에 온 {u}의 메시지에 이어서 답장해.\n\n") +
+              f"# 기억 (지금까지 알게 된 것)\n{memory(store)}\n\n"
+              f"# 최근 편지\n{clip((store['letters'].get(max(store['letters'] or [''])) or {}).get('body'), 400) or '(없음)'}\n\n"
+              f"{recent_rp(store, cfg)}"
+              f"{unread_block(cfg, pending)}"
+              f"{names(cfg, TALK_SENSE)}\n"
+              f"# 쓰는 법\n{names(cfg, P(cfg, 'chat', '짧은 말풍선 1~3개. 메신저처럼 자연스럽게.'))}\n"
+              f"- 말풍선마다 줄을 바꿔. 메시지 본문만 (이름표·시각 표시 없이).\n"
+              f"{REPLY_RULE}"
+              f"{reply_style(cfg, pending, target)}"
+              f"{names(cfg, P(cfg, 'photo', PHOTO_RULE))}"
+              + (f"\n{names(cfg, CALL_RULE)}" if str(C(cfg, 'call_ai')) != 'off' else ''))
+    if imgs:
+        prompt += fix_josa(f'\n- {u}이(가) 사진을 보냈어 (첨부). 사진을 직접 보고 그 내용에 맞게 반응해.')
+    tail = ''
+    if voice:
+        tail += fix_josa(f'\n- {u}이(가) 음성 메시지를 보냈어 (첨부). 직접 듣고 말한 내용·목소리 분위기에 맞게 반응해. 첨부가 안 보이면 들은 척하지 말고 잘 안 들린다고 해.')
+    if video:
+        tail += fix_josa(f'\n- {u}이(가) 보낸 유튜브 영상을 첨부했어. 직접 보고 내용에 맞게 반응해. 첨부가 안 보이면 본 척하지 말고 아직 못 봤다고 해.')
+    base = system_prompt(cfg, scan_text(store, cfg))
+    mk = lambda extra_text: SysPrompt(base.stable, '\n\n'.join(x for x in (base.rest, extra_text) if x))
+    sys_p = mk(prompt + tail + note(cfg))
+    media = [voice + video]
+
+    def once(more):
+        if media[0]:
+            try:
+                return gemini(models(cfg, 'light'), mk(prompt + tail + more + note(cfg)), None, turns=turns, web=bool(C(cfg, 'web_search')),
+                              think_level=think(cfg, 'chat'), images=imgs, extra=media[0], **gen(cfg, 'chat'))
+            except SystemExit:
+                log('[첨부 없이 다시]')        # 비공개 영상·형식 문제 등 → 첨부 빼고 한 번 더
+                SPENT.clear()
+                media[0] = []
+        miss = ('음성 메시지' if voice else '영상') if (voice or video) else ''
+        lost = fix_josa(f'\n- {u}이(가) {miss}을(를) 보냈는데 열리지 않았어. 본 척·들은 척하지 말고 자연스럽게 말해.') if miss else ''
+        return gemini(models(cfg, 'light'), mk(prompt + lost + more + note(cfg)), None, turns=turns, web=bool(C(cfg, 'web_search')),
+                      think_level=think(cfg, 'chat'), images=imgs, **gen(cfg, 'chat'))
+    text, model = talk(once)
+    text = regex(cfg, text)
+    at = stamp()
+    patch = {'chat': [{'id': new_id('a'), 'from': 'ai', 'text': b, 'at': at, 'model': model} for b in bubbles(cfg, text)],
+             'answered_upto': max(r['at'] for r in pending)}
+    mem = make_memory(store, cfg, extra_chat=patch['chat'])
+    if mem:
+        patch.update(mem)
+    return patch
+
+
+# ---------------------------------------------------------------- 행동: 직접 만나서 (롤플레이 채팅). 카톡과 캐릭터·기억·상황을 함께 씀
+RP_LEN = {'short': '300~600자', 'mid': '700~1200자', 'long': '1500~2500자'}
+RP_FORMAT = ('- 지금은 카톡이 아니라 {ai}와(과) {user}이(가) 직접 만나 같은 공간에 있는 장면이야.\n'
+             '- 행동·표정·분위기·주변 묘사는 *별표* 안에 3인칭 지문으로, {ai}의 말은 별표 밖에 그대로 써.\n'
+             '- {user}의 말·행동·생각은 대신 쓰지 마. {user}이(가) 방금 한 행동에 {ai}이(가) 반응하고, {user}이(가) 다음에 뭔가 할 수 있는 지점에서 멈춰.\n'
+             '- 지난 장면과 같은 표현·같은 묘사를 되풀이하지 마.')
+
+
+RP_CMDS = '!설 = {user}의 관점에서 {user}의 행동 지문과 지금 상황을 서술해. 이번엔 {user}의 행동·표정·생각을 써도 돼. {ai}은(는) 보이는 모습 정도로만.\n!롬 = {ai}의 관점에서 {ai}의 행동 지문과 속마음, 지금 상황을 서술해.\n!만남 = 최근 카톡 흐름을 이어서, 둘이 직접 만나는 장면을 서술해. 어디서 어떻게 만나게 되는지부터 자연스럽게.'
+
+
+def rp_cmds(cfg):
+    """단축어: 설정의 '!키 = 지시' 줄들 (비우면 기본 !설 !롬 !만남)"""
+    out = {}
+    for line in (RPC(cfg, 'cmds') or RP_CMDS).split('\n'):
+        m = re.match(r'\s*!(\S+)\s*[=:：]\s*(.+)', line)
+        if m:
+            out[m.group(1)] = m.group(2).strip()
+    return out
+
+
+def RPC(cfg, k, d=''):
+    return str(((cfg.get('rp') or {}).get(k)) or d).strip()
+
+
+def recent_rp(store, cfg, n=3):
+    """카톡에서: 최근에 직접 만났던 장면 (며칠 안이면)"""
+    cut = (now() - timedelta(days=float(C(cfg, 'history_days')))).isoformat()
+    rows = [r for r in store.get('rp') or [] if r['at'] >= cut][-n:]
+    if not rows:
+        return ''
+    body = '\n'.join(f"{who(cfg, r)}: {clip(r.get('text'), 300)}" for r in rows)
+    return f"# 최근에 직접 만났을 때 (카톡 말고 실제로 있었던 일)\n{body}\n\n"
+
+
+def rp_turns(store, cfg):
+    n = int(RPC(cfg, 'history', 20) or 20)
+    rows = [r for r in (store.get('rp') or []) if not r.get('cmd')][-n:]
+    out = []
+    for r in rows:
+        role = 'model' if r['from'] == 'ai' else 'user'
+        if out and out[-1][0] == role:
+            out[-1][1].append(r.get('text') or '')
+        else:
+            out.append([role, [r.get('text') or '']])
+    if out and out[0][0] == 'model':
+        out.insert(0, ['user', ['(장면 시작)']])
+    return [(role, '\n\n'.join(ts)) for role, ts in out]
+
+
+def rp_length(cfg):
+    r = cfg.get('rp') or {}
+    if r.get('len_on') is False:
+        return ''
+    if r.get('len_min') or r.get('len_max'):
+        return f"- 분량: {int(r.get('len_min') or 0)}~{int(r.get('len_max') or 0)}자 안팎으로 맞춰.\n"
+    return f"- 분량: {RP_LEN.get(RPC(cfg, 'length', 'mid'), RP_LEN['mid'])} 안팎.\n"
+
+
+def make_rp(store, cfg, action='reply'):
+    rows = store.get('rp') or []
+    if action == 'reply' and (not rows or rows[-1]['from'] != 'me'):
+        log('답할 행동이 없어요.')
+        return None
+    last = rows[-1] if rows else {}
+    cmd = last.get('cmd') if action == 'reply' and last.get('from') == 'me' else None
+    cmd_text = ''
+    if cmd:
+        instr = rp_cmds(cfg).get(cmd) or f'!{cmd}'
+        cmd_text = (f"\n# 이번 요청 (단축어 !{cmd}) — 위의 장면 쓰는 법보다 이걸 우선해\n{names(cfg, instr)}\n"
+                    + (f"- 추가 요청: {last.get('hint')}\n" if last.get('hint') else ''))
+    t = now()
+    u, a = C(cfg, 'user_name'), C(cfg, 'ai_name')
+    kakao = '\n'.join(f"{who(cfg, r)}: {clip(r.get('text') or ('(사진)' if r.get('img') else '(음성)'), 200)}"
+                      for r in store['view'][-int(RPC(cfg, 'kakao', 15) or 15):])
+    ctx = (fix_josa(f"# 지금\n{date_label(t.strftime('%Y-%m-%d'))} {t.strftime('%H:%M')}. 너는 {a}. {u}와(과) 직접 만나 함께 있는 장면을 이어서 써.\n\n") +
+           f"# 기억 (지금까지 알게 된 것)\n{memory(store)}\n\n"
+           f"# 최근 카톡 (만나기 전까지 나눈 대화 — 이어지는 상황)\n{kakao or '(없음)'}\n\n"
+           f"# 장면 쓰는 법\n{names(cfg, RPC(cfg, 'format', RP_FORMAT))}\n"
+           + rp_length(cfg)
+           + (f"\n# 출력 문체\n{names(cfg, RPC(cfg, 'style'))}\n" if RPC(cfg, 'style') else '')
+           + (f"\n# 유저노트 ({u}이(가) 적어 둔 설정·상황 — 꼭 반영)\n{names(cfg, RPC(cfg, 'user_note'))}\n" if RPC(cfg, 'user_note') else '')
+           + ('\n- 방금 네가 쓴 장면에서 끊긴 데부터 자연스럽게 이어서 더 써. 앞 내용을 되풀이하지 마.\n' if action == 'continue' else '')
+           + cmd_text
+           + "- 생각·계획·초안은 쓰지 말고, 장면 본문만 <reply>와 </reply> 사이에 써.\n"
+           + (f"\n# 작가 노트 (이번 장면에 꼭 반영)\n{names(cfg, RPC(cfg, 'note'))}" if RPC(cfg, 'note') else ''))
+    base = system_prompt(cfg, '\n'.join(r.get('text') or '' for r in rows[-4:]))
+    sp = SysPrompt(base.stable, '\n\n'.join(x for x in (base.rest, fix_josa(ctx)) if x))
+    turns = rp_turns(store, cfg) or [('user', '(장면 시작)')]
+    if turns[-1][0] != 'user':
+        turns.append(('user', f'(!{cmd})' if cmd else '(계속)' if action == 'continue' else '(…)'))
+    rm = [x.strip() for x in ((cfg.get('rp') or {}).get('models') or []) if x and x.strip()]
+    level = RPC(cfg, 'think', '') or think(cfg, 'chat')
+    g = gen(cfg, 'chat')
+    g['max_tokens'] = int(RPC(cfg, 'max_tokens', 8192) or 8192)
+    web = bool((cfg.get('rp') or {}).get('web'))
+    text, model = talk(lambda more: gemini(rm or models(cfg, 'light'), sp, None, turns=turns[:-1] + [(turns[-1][0], turns[-1][1] + more)],
+                                           think_level=level, web=web, **g), long_ok=True)
+    text = regex(cfg, text).strip()
+    patch = {'rp': [{'id': new_id('p'), 'from': 'ai', 'text': text, 'at': stamp(), 'model': model}]}
+    mem = make_memory(store, cfg, extra_chat=[dict(patch['rp'][0], text='(만나서) ' + clip(text, 600))])
+    if mem:
+        patch.update(mem)
+    return patch
+
+
+# ---------------------------------------------------------------- 먼저 연락하기 (한 시간마다 자동 실행 → 오래 연락 없으면)
+NUDGE_RULE = ('{user}이(가) 한동안 연락이 없어서 {ai}이(가) 먼저 메시지를 보내는 상황이야. '
+              '안부, 하던 이야기, 갑자기 생각난 것, 지금 하고 있는 일 등 그 시간과 둘의 관계에 자연스러운 걸로. '
+              '서운한 티를 내도 되지만 집착하거나 같은 말을 되풀이하지는 마.')
+
+
+def quiet_raw(cfg):
+    v = cfg.get('nudge_quiet', DEFAULTS['nudge_quiet'])      # 비워 두면 = 방해 금지 없음
+    return '' if v is None else str(v).strip()
+
+
+def quiet_now(cfg, t):
+    if not quiet_raw(cfg):
+        return False
+    try:
+        a, b = [int(x) for x in quiet_raw(cfg).replace('~', '-').split('-')[:2]]
+    except ValueError:
+        return False
+    h = t.hour
+    return (a <= h < b) if a < b else (h >= a or h < b) if a != b else False
+
+
+NUDGE_FREE_RULE = ('{ai}이(가) 문득 {user}에게 먼저 카톡을 보내는 상황이야. 답장을 기다리던 중이든 아니든 상관없이, '
+                   '지금 하고 있는 일, 방금 본 것, 갑자기 생각난 것, 하던 이야기, 그냥 보고 싶어서 등 그 시간에 자연스러운 이유로. '
+                   '바로 전 대화 흐름과 시간 간격을 의식하고, 같은 말을 되풀이하지 마.')
+TICKS_PER_HOUR = 3                  # Cloud Scheduler 20분마다 기준
+
+
+def quiet_hours(cfg):
+    if not quiet_raw(cfg):
+        return 0
+    try:
+        a, b = [int(x) for x in quiet_raw(cfg).replace('~', '-').split('-')[:2]]
+    except ValueError:
+        return 0
+    return (b - a) % 24
+
+
+def should_nudge(store, cfg, t=None):
+    """지금 먼저 보낼지 (무작위 포함). gap 모드: 오래 연락 없을 때만 / free 모드: 아무 때나 하루 평균 N번"""
+    if not C(cfg, 'nudge'):
+        return False
+    t = t or now()
+    view = store['view']
+    if not view or quiet_now(cfg, t):
+        return False
+    last = max(r['at'] for r in view)
+    gap = (t - datetime.fromisoformat(last)).total_seconds() / 3600
+    day = t.strftime('%Y-%m-%d')
+    sent_today = len({r['at'] for r in store['chat'] if r.get('nudge') and r['at'][:10] == day})
+    if sent_today >= int(C(cfg, 'nudge_max')):
+        return False
+    if str(C(cfg, 'nudge_mode')) == 'free':
+        if gap < 0.05:                                     # 지금 막 대화 중(3분 이내)이면 끼어들지 않음
+            return False
+        nudges = [r['at'] for r in store['chat'] if r.get('nudge')]
+        if nudges and (t - datetime.fromisoformat(max(nudges))).total_seconds() < 3600:
+            return False                                   # 먼저 보낸 뒤 1시간은 쉼
+        active = max(1, 24 - quiet_hours(cfg))
+        return random.random() < min(0.9, float(C(cfg, 'nudge_per_day')) / (active * TICKS_PER_HOUR))
+    hours = float(C(cfg, 'nudge_hours'))
+    if gap < hours:
+        return False
+    last_row = max(view, key=lambda r: r['at'])
+    if last_row.get('nudge') and gap < hours * 2:          # 먼저 보낸 걸 아직 안 읽었으면 더 기다림
+        return False
+    return random.random() < 0.35                          # 매번 딱 맞춰 오지 않게
+
+
+def make_nudge(store, cfg, decided=False):
+    if not C(cfg, 'nudge'):
+        return None
+    if not decided and not should_nudge(store, cfg):
+        log('[이번엔 안 보냄]')
+        return None
+    t = now()
+    view = store['view']
+    if not view:
+        return None
+    gap = (t - datetime.fromisoformat(max(r['at'] for r in view))).total_seconds() / 3600
+    day = t.strftime('%Y-%m-%d')
+    u = C(cfg, 'user_name')
+    free = str(C(cfg, 'nudge_mode')) == 'free'
+    situation = (f"마지막 대화 뒤로 {int(gap * 60)}분 지났어. 네가 먼저 메시지를 보내." if gap < 1 else
+                 f"마지막 대화 뒤로 {int(gap)}시간 지났어. 네가 먼저 메시지를 보내.") if free else f"{u}에게서 {int(gap)}시간째 연락이 없어. 네가 먼저 메시지를 보내."
+    rule = P(cfg, 'nudge', NUDGE_FREE_RULE if free else NUDGE_RULE)
+    if str(C(cfg, 'call_ai')) != 'off':
+        rule += '\n' + CALL_RULE
+    prompt = (fix_josa(f"지금은 {date_label(day)} {t.strftime('%H:%M')}. {situation}\n\n") +
+              f"# 기억\n{memory(store)}\n\n# 마지막 대화\n{history(store, cfg)}\n\n"
+              f"# 쓰는 법\n{names(cfg, rule)}\n"
+              f"- 말풍선마다 줄을 바꿔. 메시지 본문만. 이번엔 말풍선 {random.choice([1, 1, 2, 2, 3])}개 정도.\n"
+              f"{REPLY_RULE}"
+              f"{names(cfg, P(cfg, 'photo', PHOTO_RULE))}" + note(cfg))
+    sp = system_prompt(cfg, scan_text(store, cfg))
+    text, model = talk(lambda more: gemini(models(cfg, 'light'), sp, prompt + more, think_level=think(cfg, 'chat'), **gen(cfg, 'chat')))
+    at = stamp()
+    return {'chat': [{'id': new_id('a'), 'from': 'ai', 'text': b, 'at': at, 'model': model, 'nudge': True}
+                     for b in bubbles(cfg, regex(cfg, text))]}
+
+
+# ---------------------------------------------------------------- 알림 (웹 푸시: 저장이 끝난 뒤 등록된 기기로)
+PUSH = 'data/push.json'
+
+
+def notify(patch):
+    data = load(PUSH, None) or {}
+    subs, v = data.get('subs') or [], data.get('vapid') or {}
+    if not subs or not v.get('d'):
+        return
+    cfg = load(CONFIG, None) or {}
+    if patch.get('ping'):
+        body, tag = '🔔 알림이 잘 와요', 'ping'
+    elif patch.get('chat'):
+        body = '\n'.join('사진' if PHOTO.fullmatch(r['text']) else ('📞 ' + r['text'].strip('[] ') + '이 왔어요') if CALL.fullmatch(r['text']) else r['text']
+                         for r in patch['chat'])
+        tag = 'chat'
+    elif patch.get('letter'):
+        body, tag = '✉ 오늘의 편지가 도착했어요', 'letter'
+    elif patch.get('reply'):
+        body, tag = '✉ 편지에 답글이 왔어요', 'letter'
+    elif patch.get('rp'):
+        body, tag = clip(re.sub(r'\*[^*]*\*', '', patch['rp'][0]['text']).strip() or '…', 80), 'rp'
+    else:
+        return
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from py_vapid import Vapid
+    from pywebpush import webpush
+    d = base64.urlsafe_b64decode(v['d'] + '=' * (-len(v['d']) % 4))
+    pem = ec.derive_private_key(int.from_bytes(d, 'big'), ec.SECP256R1()).private_bytes(
+        serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption())
+    vapid = Vapid.from_pem(pem)
+    owner = (os.environ.get('GITHUB_REPOSITORY') or '').split('/')[0]
+    n = len(patch.get('chat') or []) or 1
+    for sub in subs:
+        msg = body if sub.get('preview', True) else '새 메시지가 왔어요'
+        payload = json.dumps({'title': C(cfg, 'ai_name'), 'body': clip(msg, 180), 'tag': tag, 'url': './', 'badge': n}, ensure_ascii=False)
+        try:
+            webpush({'endpoint': sub['endpoint'], 'keys': sub['keys']}, payload, vapid_private_key=vapid,
+                    vapid_claims={'sub': f'https://{owner}.github.io' if owner else 'https://github.com'}, ttl=86400, timeout=20)
+        except Exception as e:
+            print(f'[알림 실패] {type(e).__name__}')       # 내용·주소는 찍지 않음
+
+
+# ---------------------------------------------------------------- 편지 · 답글
+def make_letter(store, cfg, day, force):
+    if day in store['letters'] and not force:
+        log('오늘 편지는 이미 있어요.')
+        return None
+    u = C(cfg, 'user_name')
+    prev = sorted(k for k in store['letters'] if k < day)[-1:]
+    prompt = (f"오늘은 {date_label(day)}. 하루를 마무리하며 {u}에게 오늘의 편지를 써 줘.\n\n"
+              f"# 기억\n{memory(store)}\n\n"
+              f"# 지난 편지 (같은 말 되풀이하지 않기)\n{''.join(clip(store['letters'][k]['body'], 500) for k in prev) or '(없음)'}\n\n"
+              f"# 오늘 주고받은 메시지\n{history(store, cfg, n=40, days=1) or '(없음)'}\n\n"
+              f"# 쓰는 법\n{names(cfg, P(cfg, 'letter', '손편지. 500~900자. 오늘 나눈 이야기를 떠올리며.'))}\n- 편지 본문만 출력."
+              + note(cfg))
+    body, model = gemini(models(cfg, 'main'), system_prompt(cfg, scan_text(store, cfg)), prompt,
+                         think_level=think(cfg, 'letter'), **gen(cfg, 'letter'))
+    body = regex(cfg, re.sub(r'\*[^*\n]+\*', '', body)).strip()
+    patch = {'letter': {'date': day, 'body': body, 'at': stamp(), 'model': model, 'replies': []}, 'force': force}
+    mem = make_memory(store, cfg, letter=(day, body))
+    if mem:
+        patch.update(mem)
+    return patch
+
+
+def make_reply(store, cfg, day):
+    lt = store['letters'].get(day)
+    if not lt:
+        sys.exit('그 날 편지가 없어요.')
+    reps = lt.get('replies') or []
+    if not reps or reps[-1]['from'] != 'me':
+        log('답할 답장이 없어요.')
+        return None
+    if sum(1 for r in reps if r['from'] == 'ai') >= int(C(cfg, 'max_letter_replies')):
+        log('이 편지에는 답글을 더 달지 않아요.')
+        return None
+    thread = '\n'.join(f"{who(cfg, r)}: {r['text']}" for r in reps)
+    prompt = (fix_josa(f"{date_label(day)}에 네가 쓴 편지와, {C(cfg, 'user_name')}이(가) 거기에 단 답장이야. 마지막 답장에 답글을 써.\n\n") +
+              f"# 네 편지\n{lt['body']}\n\n# 답장\n{thread}\n\n"
+              f"# 쓰는 법\n{names(cfg, P(cfg, 'reply', '짧은 추신. 2~5문장.'))}\n- 본문만.\n{REPLY_RULE}" + note(cfg))
+    sp = system_prompt(cfg, lt['body'] + '\n' + thread)
+    text, model = talk(lambda more: gemini(models(cfg, 'light'), sp, prompt + more, think_level=think(cfg, 'letter'), **gen(cfg, 'chat')))
+    text = regex(cfg, re.sub(r'\*[^*\n]+\*', '', text)).strip()
+    return {'reply': {'date': day, 'item': {'id': new_id('r'), 'from': 'ai', 'text': text, 'at': stamp(), 'model': model}}}
+
+
+# ---------------------------------------------------------------- 기억 (메시지 N개마다 · 편지 쓸 때 · 버튼)
+def make_memory(store, cfg, extra_chat=(), letter=None, force=False):
+    """단기 기억: N턴마다 그 구간을 (턴당 글자 수 × 턴) 정도로 요약해 하나 추가.
+    단기 기억이 활성화 개수를 넘으면 오래된 것들을 장기 기억에 합침. 반환: {'short': 새 목록, 'memory': 새 장기 기억(있으면)}"""
+    m = store['memory']
+    short = list(store.get('short') or [])
+    upto = max([m.get('upto') or ''] + [b.get('upto') or '' for b in short])
+    rows = [r for r in store['view'] if r['at'] > upto] + list(extra_chat)
+    rows += [dict(r, text='(만나서) ' + clip(r.get('text'), 600)) for r in store.get('rp') or [] if r['at'] > upto and not r.get('cmd')]
+    rows.sort(key=lambda r: r['at'])
+    turns = len({r['at'] for r in rows if r['from'] == 'ai'})
+    if not force and not letter and turns < int(C(cfg, 'short_every')):
+        return None
+    out = {}
+    u, a = C(cfg, 'user_name'), C(cfg, 'ai_name')
+    mdl = models(cfg, 'light')
+    if rows or letter:
+        convo = '\n'.join(f"[{r['at'][5:16].replace('T', ' ')}] {who(cfg, r)}: {r.get('text') or ('(음성)' if r.get('audio') else '(사진)')}" for r in rows[-300:])
+        lt = f"\n\n# 이 날 쓴 편지\n{letter[1]}" if letter else ''
+        size = min(3000, max(150, int(C(cfg, 'short_chars')) * max(turns, 1)))
+        prompt = (fix_josa(f"아래는 {a}와(과) {u}이(가) 나눈 대화의 한 구간이야. 이 구간에 있었던 일을 {size}자 안쪽으로 요약해 줘.\n") +
+                  f"- 무슨 일이 있었는지, {u}에 대해 새로 알게 된 것, 약속·앞으로 있을 일(날짜 포함), 감정·관계의 변화 위주.\n"
+                  "- 짧은 문장 목록으로, 대화에 실제로 나온 것만. 지어내지 마.\n\n"
+                  f"# 대화\n{convo or '(없음)'}{lt}")
+        try:
+            summary, _ = gemini(mdl, '너는 대화 기록을 간결하게 정리하는 비서야.', prompt, temperature=0.3, think_level='low')
+        except SystemExit:
+            log('[기억 정리 건너뜀]')
+            return None
+        short.append({'id': new_id('s'), 'summary': summary.strip(), 'from': rows[0]['at'] if rows else stamp(),
+                      'upto': max([r['at'] for r in rows] or [upto or stamp()]), 'at': stamp()})
+    keep = max(1, int(C(cfg, 'short_count')))
+    over = short[:-keep] if len(short) > keep else []
+    if over or (force and not rows and short):
+        over = over or short[:]                      # '지금 다시 정리'인데 새 대화가 없으면: 단기 기억을 전부 장기 기억으로
+        merged = '\n'.join(f"- [{b['from'][5:10]}~{b['upto'][5:10]}] {b['summary']}" for b in over)
+        prompt = (fix_josa(f"{a}이(가) {u}와(과) 대화할 때 참고할 장기 기억을 {C(cfg, 'memory_chars')}자 안쪽으로 다시 정리해 줘.\n") +
+                  f"- 기존 장기 기억에 아래 지난 일들을 합쳐. {u}에 대한 사실, 관계, 약속, 중요한 사건 위주로.\n"
+                  "- 오래되고 덜 중요한 건 과감히 빼. 기존 기억에 사람이 직접 고친 내용은 존중해. 지어내지 마.\n\n"
+                  f"# 기존 장기 기억\n{m.get('summary') or '(없음)'}\n\n# 합칠 지난 일들\n{merged}")
+        try:
+            summary, _ = gemini(mdl, '너는 대화 기록을 간결하게 정리하는 비서야.', prompt, temperature=0.3, think_level='low')
+            out['memory'] = {'summary': summary.strip(), 'upto': over[-1]['upto'], 'at': stamp()}
+            ids = {b['id'] for b in over}
+            short = [b for b in short if b['id'] not in ids]
+        except SystemExit:
+            log('[장기 기억 합치기 건너뜀]')
+    out['short'] = short
+    return out
+
+
+# ---------------------------------------------------------------- 보이스톡 · 페이스톡: 통화용 임시 키 (한 번만 쓰고 몇 분 뒤 만료)
+CALL_FILE = 'data/call.json'
+RETIRED_LIVE = {'gemini-2.5-flash-native-audio-preview-09-2025', 'gemini-2.5-flash-native-audio-preview-12-2025',
+                'gemini-3.1-flash-live-preview', 'gemini-live-2.5-flash-preview', 'gemini-2.0-flash-live-001'}
+
+
+def make_call(cfg, kind='voice'):
+    """브라우저가 Gemini Live(실시간 음성)에 직접 붙을 수 있게, AI Studio 키로 1회용 임시 키를 만들어 암호화해 둠. 진짜 키는 브라우저에 안 감"""
+    t = datetime.now(timezone.utc)
+    model = str(C(cfg, 'call_model')).strip()
+    if model in RETIRED_LIVE or 'preview' in model and 'native-audio' in model:
+        model = DEFAULTS['call_model']                     # 종료된 미리보기 모델 → 현재 모델로
+    info = {'model': model, 'voice': str(C(cfg, 'call_voice')), 'at': stamp(), 'exp': (t + timedelta(minutes=10)).isoformat()}
+    prov = str(C(cfg, 'call_provider'))
+    if kind == 'face' and str(C(cfg, 'call_face')) == 'google':
+        prov = 'vertex' if (os.environ.get('VERTEX_JSON') or '').strip() else 'studio'   # 페이스톡은 화면을 볼 수 있는 구글로
+    eleven_key = (os.environ.get('ELEVENLABS_API_KEY') or '').strip()
+    if prov == 'eleven' or (prov == 'auto' and eleven_key and str(C(cfg, 'eleven_agent')).strip()):
+        # ElevenLabs: 에이전트의 15분짜리 1회용 연결 주소 (API 키는 브라우저로 안 감)
+        agent = str(C(cfg, 'eleven_agent')).strip()
+        if not agent:
+            sys.exit('설정 → 보이스톡에 ElevenLabs 에이전트 ID를 넣어 주세요.')
+        if os.environ.get('AI_MOCK'):
+            return {'call_token': dict(info, provider='eleven', signed_url='wss://mock.elevenlabs/convai?agent_id=' + agent)}
+        if not eleven_key:
+            sys.exit('ElevenLabs로 통화하려면 Secret ELEVENLABS_API_KEY 가 필요해요.')
+        req = urllib.request.Request('https://api.elevenlabs.io/v1/convai/conversation/get-signed-url?agent_id=' + urllib.parse.quote(agent),
+                                     headers={'xi-api-key': eleven_key})
+        try:
+            with urllib.request.urlopen(req, timeout=30) as r:
+                url = json.load(r)['signed_url']
+        except urllib.error.HTTPError as e:
+            try:
+                d = json.loads(e.read().decode('utf-8', 'replace')).get('detail')
+                why = (d.get('status') or d.get('message')) if isinstance(d, dict) else str(d or '')
+            except Exception:
+                why = ''
+            sys.exit(f'ElevenLabs 연결 주소를 못 받았어요: HTTP {e.code} {str(why)[:120]} (키 권한 · 에이전트 ID 확인)')
+        return {'call_token': dict(info, provider='eleven', signed_url=url)}
+    if prov == 'vertex' or (prov == 'auto' and (os.environ.get('VERTEX_JSON') or '').strip()):
+        # 버텍스(구글 클라우드 크레딧): 서비스 계정으로 1시간짜리 접속 토큰을 만들어 넘김
+        v = ('mock-project', 'mock-vertex-token') if os.environ.get('AI_MOCK') else vertex_token()
+        if not v:
+            sys.exit('버텍스로 통화하려면 Secret VERTEX_JSON 이 필요해요.')
+        return {'call_token': dict(info, provider='vertex', token=v[1], project=v[0], location=str(C(cfg, 'call_location')).strip() or 'us-central1')}
+    if os.environ.get('AI_MOCK'):
+        return {'call_token': dict(info, token='mock-token')}
+    key = next((os.environ.get(n, '').strip() for n in KEY_NAMES if os.environ.get(n, '').strip()), '')
+    if not key:
+        sys.exit('보이스톡·페이스톡은 AI Studio 키(GEMINI_API_KEY)가 필요해요. aistudio.google.com 에서 받아 Secret 에 넣어 주세요.')
+    import warnings
+    warnings.filterwarnings('ignore')
+    from google import genai
+    client = genai.Client(api_key=key, http_options={'api_version': 'v1alpha'})
+    tok = client.auth_tokens.create(config={
+        'uses': 1,
+        'expire_time': t + timedelta(minutes=40),
+        'new_session_expire_time': t + timedelta(minutes=10),
+        'http_options': {'api_version': 'v1alpha'},
+    })
+    return {'call_token': dict(info, token=tok.name)}
+
+
+# ---------------------------------------------------------------- 결과 덧붙이기
+def archive(chat):
+    month = now().strftime('%Y-%m')
+    by = {}
+    for r in chat:
+        if r['at'][:7] < month:
+            by.setdefault(r['at'][:7], []).append(r)
+    for mth, rows in by.items():
+        f = f'{ARCHIVE}chat-{mth}.json'
+        old = load(f, None) or {'month': mth, 'chat': []}
+        have = {x.get('id'): x for x in old['chat']}
+        changed = not os.path.exists(path(f))
+        for r in rows:
+            if have.get(r['id']) != r:
+                have[r['id']] = r
+                changed = True
+        if changed:
+            write(f, {'month': mth, 'chat': sorted(have.values(), key=lambda x: x.get('at', ''))})
+
+
+def apply(store, patch):
+    store.pop('view', None)
+    ids = {r.get('id') for r in store['chat']}
+    for r in patch.get('chat') or []:
+        if r['id'] not in ids:
+            store['chat'].append(r)
+    if patch.get('answered_upto') and patch['answered_upto'] > (store.get('answered_upto') or ''):
+        store['answered_upto'] = patch['answered_upto']
+    lt = patch.get('letter')
+    if lt and (lt['date'] not in store['letters'] or patch.get('force')):
+        store['letters'][lt['date']] = lt
+    have = {x.get('id') for x in store.setdefault('rp', [])}
+    for r in patch.get('rp') or []:
+        if r['id'] not in have:
+            store['rp'].append(r)
+    store['rp'] = store['rp'][-1000:]
+    rp = patch.get('reply')
+    if rp and rp['date'] in store['letters']:
+        reps = store['letters'][rp['date']].setdefault('replies', [])
+        if rp['item']['id'] not in {x.get('id') for x in reps}:
+            reps.append(rp['item'])
+    if patch.get('memory'):
+        old = store.get('memory') or {}
+        if old.get('summary'):
+            log = store.setdefault('memory_log', [])
+            if not any(x.get('summary') == old['summary'] for x in log):
+                log.append(old)
+            store['memory_log'] = log[-40:]
+        store['memory'] = patch['memory']
+    if 'short' in patch:
+        store['short'] = patch['short']
+    archive(store['chat'])                       # 지난달까지 대화는 월별 기록으로 (지워지기 전에)
+    cut = (now() - timedelta(days=KEEP_DAYS)).strftime('%Y-%m-%d')
+    store['chat'] = sorted((r for r in store['chat'] if r['at'][:10] >= cut), key=lambda r: r['at'])
+    if patch.get('call_token'):
+        write(CALL_FILE, patch['call_token'])
+    store['updated_at'] = stamp()
+    return store
+
+
+def main():
+    global TZ
+    ap = argparse.ArgumentParser()
+    ap.add_argument('mode', choices=['run', 'chat', 'letter', 'reply', 'memory', 'nudge', 'ping', 'rp', 'call', 'tick', 'apply', 'notify'])
+    ap.add_argument('--action', default='reply')
+    ap.add_argument('patch', nargs='?')
+    ap.add_argument('--date', default='')
+    ap.add_argument('--force', action='store_true')
+    ap.add_argument('--out')
+    a = ap.parse_args()
+    decided = False
+    if a.mode == 'run' and not (os.environ.get('Q') or '').strip():
+        a.mode = 'nudge'            # tick 이 보내기로 정했거나(K=nudge), 요청 없는 실행 → 먼저 연락
+        decided = os.environ.get('K') == 'nudge'
+    if a.mode == 'run':             # 사이트가 보낸 요청 (암호화돼 있어서 기록엔 무슨 요청인지 안 보임)
+        try:
+            q = json.loads(unseal(os.environ.get('Q') or ''))
+        except Exception:
+            sys.exit('요청을 풀지 못했어요. 사이트의 열쇠와 Secret VAULT_KEY 가 같은지 확인해 주세요.')
+        a.mode = q.get('mode') if q.get('mode') in ('chat', 'letter', 'reply', 'memory', 'ping', 'rp', 'call') else 'chat'
+        a.action = str(q.get('action') or 'reply')
+        a.date = str(q.get('date') or '')
+        a.force = str(q.get('force')).lower() == 'true'
+    cfg = load(CONFIG, None) or {}
+    try:
+        TZ = ZoneInfo(C(cfg, 'timezone'))
+        lvl = SAFETY_LEVEL.get(str(cfg.get('safety') or 'off'), 'OFF')
+        for x in SAFETY:
+            x['threshold'] = lvl
+    except Exception:
+        pass
+    VERTEX['first'] = C(cfg, 'provider') != 'studio'
+    VERTEX['location'] = str(C(cfg, 'vertex_location')).strip()
+    if a.mode in ('apply', 'notify'):
+        try:
+            with open(a.patch, encoding='utf-8') as f:
+                patch = json.load(f)
+        except (OSError, TypeError):
+            log('덧붙일 결과가 없어요.')
+            return
+        if a.mode == 'notify':
+            notify(patch)
+            return
+        if patch.get('ping'):
+            return
+        write(STORE, apply(load_store(), patch))
+        log('저장했어요.')
+        return
+    if not cfg:
+        sys.exit(f'{CONFIG} 를 읽지 못했어요. 사이트 설정에서 먼저 저장해 주세요.')
+    store = load_store()
+    if a.mode == 'chat':
+        patch = make_chat(store, cfg)
+    elif a.mode == 'letter':
+        patch = make_letter(store, cfg, a.date or letter_day(), a.force)
+    elif a.mode == 'reply':
+        patch = make_reply(store, cfg, a.date or letter_day())
+    elif a.mode == 'nudge':
+        patch = make_nudge(store, cfg, decided)
+    elif a.mode == 'tick':
+        go = should_nudge(store, cfg)
+        if a.out:
+            with open(a.out, 'a', encoding='utf-8') as f:
+                f.write(f"go={'1' if go else '0'}\n")
+        return
+    elif a.mode == 'ping':
+        patch = {'ping': True}
+    elif a.mode == 'rp':
+        patch = make_rp(store, cfg, a.action)
+    elif a.mode == 'call':
+        patch = make_call(cfg, a.action)
+    else:
+        patch = make_memory(store, cfg, force=True)
+    if patch and a.out:
+        write_plain(a.out, patch)
+        log('만들었어요.')
+
+
+if __name__ == '__main__':
+    main()

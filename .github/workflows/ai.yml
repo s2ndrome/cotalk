@@ -1,0 +1,84 @@
+# AI 캐릭터 답장 · 편지 · 답글 · 기억 정리 — 사이트에서 버튼/메시지 보낼 때 실행됨
+# 필요한 Secret (저장소 Settings → Secrets and variables → Actions → New repository secret)
+#   GEMINI_API_KEY      : Google AI Studio 에서 받은 키
+#   GEMINI_API_KEY_2~_4 : (있으면) 한도 찼을 때 차례로 쓰는 서브 키
+#   VAULT_KEY           : 사이트 설정 화면에서 만든 열쇠 (데이터 암호화)
+#   VERTEX_JSON         : (선택) 버텍스 서비스 계정 JSON 키 파일 내용 통째로
+# 공개 저장소라 실행 기록은 누구나 볼 수 있음 → 요청(q)은 암호화돼서 오고, 기록에는 아무 내용도 안 찍음
+name: update
+
+on:
+  workflow_dispatch:
+    inputs:
+      q:
+        description: '사이트가 보내는 암호화된 요청'
+        required: false
+        default: ''
+        type: string
+      k:
+        description: 'nudge = tick 이 먼저 보내기로 정함'
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: write
+
+# 한 번에 하나씩 (메시지 여러 번 보내도 차례로)
+concurrency:
+  group: ai
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -q cryptography 'anthropic[vertex]' pywebpush google-genai
+
+      - name: run
+        # 실패해도 실행 전체는 실패로 안 침 → GitHub가 실패 메일을 안 보냄. 사이트가 '답장이 안 왔다'를 직접 알아채고 다시 요청함
+        continue-on-error: true
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_API_KEY_2: ${{ secrets.GEMINI_API_KEY_2 }}
+          GEMINI_API_KEY_3: ${{ secrets.GEMINI_API_KEY_3 }}
+          GEMINI_API_KEY_4: ${{ secrets.GEMINI_API_KEY_4 }}
+          VERTEX_JSON: ${{ secrets.VERTEX_JSON }}
+          ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
+          VAULT_KEY: ${{ secrets.VAULT_KEY }}
+          Q: ${{ inputs.q }}
+          K: ${{ inputs.k }}
+        run: python .github/scripts/ai.py run --out "$RUNNER_TEMP/patch.json"
+
+      - name: save
+        continue-on-error: true
+        env:
+          VAULT_KEY: ${{ secrets.VAULT_KEY }}
+        run: |
+          [ -f "$RUNNER_TEMP/patch.json" ] || exit 0
+          git config user.name 'update'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          # 그 사이 사이트에서 메시지를 또 보냈어도 겹치지 않게: 최신본을 받고 결과만 덧붙여서 올림
+          for i in 1 2 3 4 5; do
+            git fetch -q origin "$GITHUB_REF_NAME"
+            git reset -q --hard FETCH_HEAD
+            python .github/scripts/ai.py apply "$RUNNER_TEMP/patch.json"
+            git add data
+            git diff --cached --quiet && exit 0
+            git commit -q -m update
+            git push -q origin "HEAD:$GITHUB_REF_NAME" && exit 0
+            sleep $((i * 3))
+          done
+          exit 1
+
+      - name: notify
+        env:
+          VAULT_KEY: ${{ secrets.VAULT_KEY }}
+        run: |
+          [ -f "$RUNNER_TEMP/patch.json" ] || exit 0
+          python .github/scripts/ai.py notify "$RUNNER_TEMP/patch.json" || true
