@@ -187,7 +187,10 @@
         var touch = document.querySelector('link[rel="apple-touch-icon"]'), fav = document.querySelector('link[rel="icon"]'), man = document.querySelector('link[rel="manifest"]');
         if (touch) touch.href = iconURL(180);
         if (fav) fav.href = iconURL(192);
-        if (man) {
+        // 테마 아이콘은 저장소에 있는 진짜 manifest 파일을 씀 (홈 화면 설치 · 알림에 안전). 내 사진일 때만 즉석으로 만듦
+        var ch = iconChoice();
+        if (man && ch !== 'custom') man.href = 'manifest-' + (ch === 'theme' ? themeId() : ch) + '.webmanifest';
+        else if (man) {
             var t = themeOf(themeId()), here = new URL('./', location.href).href;
             man.href = 'data:application/manifest+json,' + encodeURIComponent(JSON.stringify({
                 name: '톡', short_name: '톡', start_url: here, scope: here, display: 'standalone', background_color: t[2], theme_color: t[2],
