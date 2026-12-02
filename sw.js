@@ -5,14 +5,17 @@ self.addEventListener('activate', function (e) { e.waitUntil(self.clients.claim(
 self.addEventListener('push', function (e) {
     var d = {};
     try { d = e.data ? e.data.json() : {}; } catch (err) { d = { body: e.data ? e.data.text() : '' }; }
-    var jobs = [self.registration.showNotification(d.title || '톡', {
+    // 알림 그림: 사이트가 캐시에 넣어 둔 캐릭터 프사 (없으면 앱 아이콘). 아이폰은 이 값과 상관없이 홈 화면 아이콘을 씀
+    var icon = caches.open('talk').then(function (c) { return c.match('notif-icon'); })
+        .then(function (r) { return r ? r.text() : ''; }).catch(function () { return ''; });
+    var jobs = [icon.then(function (ic) { return self.registration.showNotification(d.title || '톡', {
         body: d.body || '새 메시지가 왔어요',
-        icon: 'theme/icon-192.png',
+        icon: ic || 'theme/icon-192.png',
         badge: 'theme/icon-192.png',
         tag: d.tag || 'chat',
         renotify: true,
         data: { url: d.url || './' }
-    })];
+    }); })];
     if (self.navigator && self.navigator.setAppBadge) jobs.push(self.navigator.setAppBadge(d.badge || 1).catch(function () {}));
     e.waitUntil(Promise.all(jobs));
 });

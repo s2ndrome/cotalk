@@ -176,10 +176,10 @@
     function themeImg(f) { return 'theme/' + themeId() + '/' + f; }
     function isDefaultAv(src) { return /(^|\/)theme\/([\w-]+\/)?profile\.png$/.test(src || ''); }
     // 앱 아이콘: 'theme' = 테마 따라가기, 테마 이름, 'custom' = 내 사진
-    function iconChoice() { var v = lsGet('app_icon'); return v === 'custom' && lsGet('app_icon_512') ? v : THEMES.some(function (t) { return t[0] === v; }) ? v : 'theme'; }
+    function iconChoice() { var v = lsGet('app_icon'); return (v === 'custom' || v === 'char') && lsGet('app_icon_512') ? v : THEMES.some(function (t) { return t[0] === v; }) ? v : 'theme'; }
     function iconURL(size, choice) {
         choice = choice || iconChoice();
-        if (choice === 'custom') return lsGet(size >= 512 ? 'app_icon_512' : 'app_icon_180');
+        if (choice === 'custom' || choice === 'char') return lsGet(size >= 512 ? 'app_icon_512' : 'app_icon_180');
         return 'theme/' + (choice === 'theme' ? themeId() : choice) + '/icon-' + size + '.png';
     }
     function applyIcon() {
@@ -189,7 +189,7 @@
         if (fav) fav.href = iconURL(192);
         // 테마 아이콘은 저장소에 있는 진짜 manifest 파일을 씀 (홈 화면 설치 · 알림에 안전). 내 사진일 때만 즉석으로 만듦
         var ch = iconChoice();
-        if (man && ch !== 'custom') man.href = 'manifest-' + (ch === 'theme' ? themeId() : ch) + '.webmanifest';
+        if (man && ch !== 'custom' && ch !== 'char') man.href = 'manifest-' + (ch === 'theme' ? themeId() : ch) + '.webmanifest';
         else if (man) {
             var t = themeOf(themeId()), here = new URL('./', location.href).href;
             man.href = 'data:application/manifest+json,' + encodeURIComponent(JSON.stringify({
@@ -211,19 +211,24 @@
     applyTheme();
     // 내 사진 → 정사각형으로 잘라 180 · 512 아이콘
     function makeIcon(file) {
+        var u = URL.createObjectURL(file);
+        return squareImage(u, [180, 512]).then(function (o) { URL.revokeObjectURL(u); return o; }, function (e) { URL.revokeObjectURL(u); throw e; });
+    }
+    // 그림 주소 → 가운데를 정사각형으로 잘라 크기별 PNG data URL
+    function squareImage(u, sizes) {
         return new Promise(function (ok, no) {
-            var img = new Image(), u = URL.createObjectURL(file);
+            var img = new Image();
             img.onload = function () {
                 var out = {}, side = Math.min(img.width, img.height), sx = (img.width - side) / 2, sy = (img.height - side) / 2;
-                [180, 512].forEach(function (n) {
+                sizes.forEach(function (n) {
                     var c = document.createElement('canvas'); c.width = c.height = n;
                     var g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, n, n);
                     g.imageSmoothingQuality = 'high'; g.drawImage(img, sx, sy, side, side, 0, 0, n, n);
                     out[n] = c.toDataURL('image/png');
                 });
-                URL.revokeObjectURL(u); ok(out);
+                ok(out);
             };
-            img.onerror = function () { URL.revokeObjectURL(u); no(new Error('사진을 열 수 없어요')); };
+            img.onerror = function () { no(new Error('사진을 열 수 없어요')); };
             img.src = u;
         });
     }
@@ -436,6 +441,19 @@
         if (cfg && cfg.ai_photo) { try { avURL = (await Core.imageURL(cfg.ai_photo)) || avURL; } catch (e) {} }
         $$('img.av[data-ai]').forEach(function (i) { i.src = avURL; });
         if (tab === 'rooms') renderRooms();
+        saveNotifIcon(cfg && cfg.ai_photo ? avURL : '');
+    }
+    // 알림에 쓸 프사: 서비스 워커가 읽을 수 있게 캐시에 data URL 로 둠 (프사가 없으면 지움 → 테마 아이콘)
+    var notifIconFor = null;
+    async function saveNotifIcon(url) {
+        if (url === notifIconFor || !('caches' in window)) return;
+        notifIconFor = url;
+        try {
+            var c = await caches.open('talk');
+            if (!url) { await c.delete('notif-icon'); return; }
+            var d = await squareImage(url, [192]);
+            await c.put('notif-icon', new Response(d[192], { headers: { 'Content-Type': 'text/plain' } }));
+        } catch (e) { notifIconFor = null; }
     }
     function allMsgs() {
         return store.chat.filter(function (m) { return !hidden[m.id]; }).concat(local).sort(function (a, b) { return a.at < b.at ? -1 : a.at > b.at ? 1 : 0; });
@@ -448,6 +466,8 @@
         }
         return null;
     }
+    // 입력 중… : AI 실행 중이어도 내 메시지에 이미 답이 다 왔으면 안 보임
+    function aiTyping(list) { return (running && !!lastPendingMine(list || allMsgs())) || (revealing && Object.keys(hidden).length > 0); }
     function renderChat(keep) {
         var box = $('#msgs'); if (!box) return;
         var list = allMsgs(), start = Math.max(0, list.length - shown), html = [];
@@ -461,7 +481,7 @@
             var last = !next || next.from !== m.from || next.at.slice(0, 16) !== m.at.slice(0, 16);
             html.push(rowHTML(m, first, last, m.id === retryId));
         }
-        if (running || (revealing && Object.keys(hidden).length)) html.push('<div class="row ai first typing"><img class="av" data-ai src="' + esc(avURL) + '" alt=""><div class="col"><div class="name">' + esc(C('ai_name') || 'AI') + '</div><div class="line"><div class="bub"><span class="dots"><i></i><i></i><i></i></span></div></div></div></div>');
+        if (aiTyping(list)) html.push('<div class="row ai first typing"><img class="av" data-ai src="' + esc(avURL) + '" alt=""><div class="col"><div class="name">' + esc(C('ai_name') || 'AI') + '</div><div class="line"><div class="bub"><span class="dots"><i></i><i></i><i></i></span></div></div></div></div>');
         var oldH = box.scrollHeight, oldTop = box.scrollTop;
         box.innerHTML = html.join('');
         if (keep) box.scrollTop = box.scrollHeight - oldH + oldTop;
@@ -711,6 +731,7 @@
     async function runChat() {
         if (running) { again = true; if (!restarting) cancelRuns(); return; }
         if (!cfgReady()) { failed = true; renderChat(); return; }
+        if (!lastPendingMine(allMsgs())) { renderChat(); return; }      // 이미 다 답함 (쓸데없는 실행 · 입력 중 표시 막기)
         running = true; failed = false; readMark = stamp(); renderChat(); if (nearBottom()) scrollBottom();
         var old = store.updated_at, res, before = {};
         store.chat.forEach(function (m) { before[m.id] = 1; });
@@ -724,6 +745,13 @@
                 setStore(d);
             } catch (e) {}
             if (!fresh.length && lastPendingMine(allMsgs())) res = 'empty';     // 실행은 끝났는데 답장이 안 생김 = AI 실패
+        }
+        if (res !== 'success' && !(restarting && again)) {
+            try {
+                var cur = (await Core.readJSON(CHAT, STORE0())).data;
+                var late = (cur.chat || []).filter(function (m) { return m.from === 'ai' && !before[m.id]; });
+                if (late.length) { setStore(cur); if (!lastPendingMine(allMsgs())) res = 'success'; }   // 늦게 도착한 답: 숨기지 않고 바로 보여 줌
+            } catch (e) {}
         }
         if (res === 'success') {
             // 정상
@@ -740,6 +768,7 @@
         if (retryLater) {
             retryLater = false; running = true; renderChat();            // "입력 중" 그대로 두고
             await sleep(40000); running = false;
+            try { setStore((await Core.readJSON(CHAT, STORE0())).data); } catch (e) {}   // 그 사이에 답이 왔으면 다시 안 부름
             return runChat();
         }
         await reveal(fresh);
@@ -887,7 +916,7 @@
     function renderRooms() {
         var list = allMsgs().filter(function (m) { return m.img || !oocOnly(m.text); }), last = list[list.length - 1], n = unreadN();
         $('#roomList').innerHTML = '<div class="room-row" id="openRoom"><img class="av room-av" src="' + esc(avURL || themeImg('profile.png')) + '" alt="">' +
-            '<div class="room-mid"><b>' + esc(C('ai_name') || 'AI') + '</b><span class="room-pv">' + esc(running || revealing ? '입력 중…' : preview(last)) + '</span></div>' +
+            '<div class="room-mid"><b>' + esc(C('ai_name') || 'AI') + '</b><span class="room-pv">' + esc(aiTyping() ? '입력 중…' : preview(last)) + '</span></div>' +
             '<div class="room-end"><span class="room-tm">' + (last ? listTime(last.at) : '') + '</span>' + (n ? '<em class="badge">' + (n > 99 ? '99+' : n) + '</em>' : '') + '</div></div>';
         $('#openRoom').onclick = function () { show('chat'); };
         badge();
@@ -1713,10 +1742,11 @@
                     '<b>' + esc(t[1]) + (t[0] === cur ? ' <small>사용 중</small>' : '') + '</b></button>';
             }).join('') + '</div>' +
             '<div class="fld" style="margin-top:18px"><div class="lbl">앱 아이콘</div>' +
-            '<p class="desc">홈 화면 아이콘과 브라우저 탭 아이콘이에요. <b>이미 홈 화면에 추가했다면</b> 지우고 다시 추가해야 바뀌어요.</p><div class="ic-grid">' +
+            '<p class="desc">홈 화면 아이콘과 브라우저 탭 아이콘이에요. <b>아이폰은 알림 그림도 이 아이콘</b>이라, 알림에 캐릭터 얼굴이 나오게 하려면 "캐릭터 프사"를 고르세요. 이미 홈 화면에 추가했다면 지우고 다시 추가해야 바뀌어요.</p><div class="ic-grid">' +
             icOpt('theme', '테마 따라가기', iconURL(180, 'theme')) +
             THEMES.map(function (t) { return icOpt(t[0], t[1], iconURL(180, t[0])); }).join('') +
-            icOpt('custom', lsGet('app_icon_180') ? '내 사진' : '사진 고르기', lsGet('app_icon_180')) +
+            (cfg && cfg.ai_photo ? icOpt('char', '캐릭터 프사', avURL) : '') +
+            icOpt('custom', lsGet('app_icon_180') && lsGet('app_icon_src') !== 'char' ? '내 사진' : '사진 고르기', lsGet('app_icon_src') !== 'char' ? lsGet('app_icon_180') : '') +
             '</div>' + (lsGet('app_icon_180') ? '<button type="button" class="btn small" id="iconRepick" style="margin-top:8px">다른 사진으로 바꾸기</button>' : '') +
             '<input type="file" id="iconIn" accept="image/*" hidden></div></details>');
 
@@ -1755,14 +1785,20 @@
             if (t) { applyTheme(t.dataset.themePick); header(); renderSettings(); toast(themeOf(themeId())[1] + ' 테마로 바꿨어요', 1500); return; }
             if (!i) return;
             var v = i.dataset.iconPick;
-            if (v === 'custom' && !lsGet('app_icon_512')) return $('#iconIn').click();
+            if (v === 'custom' && (!lsGet('app_icon_512') || lsGet('app_icon_src') === 'char')) return $('#iconIn').click();
+            if (v === 'char') {
+                return squareImage(avURL, [180, 512]).then(function (o) {
+                    lsSet('app_icon_180', o[180]); lsSet('app_icon_512', o[512]); lsSet('app_icon_src', 'char'); lsSet('app_icon', 'char');
+                    applyIcon(); renderSettings(); toast('앱 아이콘을 캐릭터 프사로 바꿨어요. 홈 화면에 다시 추가하면 보여요', 3000);
+                }, function () { toast('프사를 불러오지 못했어요'); });
+            }
             lsSet('app_icon', v); applyIcon(); renderSettings(); toast('앱 아이콘을 바꿨어요. 홈 화면에 다시 추가하면 보여요', 2500);
         };
         $('#iconIn').onchange = async function () {
             var f = this.files && this.files[0]; this.value = ''; if (!f) return;
             try {
                 var o = await makeIcon(f);
-                lsSet('app_icon_180', o[180]); lsSet('app_icon_512', o[512]); lsSet('app_icon', 'custom');
+                lsSet('app_icon_180', o[180]); lsSet('app_icon_512', o[512]); lsSet('app_icon_src', 'photo'); lsSet('app_icon', 'custom');
                 applyIcon(); renderSettings(); toast('앱 아이콘을 바꿨어요. 홈 화면에 다시 추가하면 보여요', 2500);
             } catch (err) { toast(err.message || '사진을 열 수 없어요'); }
         };
