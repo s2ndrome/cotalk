@@ -166,10 +166,81 @@
     }
     chatFS();
 
+    // ---------------------------------------------------------------- 테마 · 앱 아이콘 (이 기기에만 저장)
+    // 새 테마: style.css 에 :root[data-theme="이름"] 블록 + theme/이름/ 그림들 + 여기 한 줄
+    var THEMES = [['rilakkuma', '리락쿠마', '#cfdff6', '#895c5b'], ['monkey', '원숭이', '#fdfcf6', '#3f403f']];
+    function lsGet(k) { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } }
+    function lsSet(k, v) { try { if (v) localStorage.setItem(k, v); else localStorage.removeItem(k); } catch (e) { toast('이 기기에 저장하지 못했어요'); } }
+    function themeId() { var v = lsGet('theme'); return THEMES.some(function (t) { return t[0] === v; }) ? v : THEMES[0][0]; }
+    function themeOf(id) { return THEMES.filter(function (t) { return t[0] === id; })[0] || THEMES[0]; }
+    function themeImg(f) { return 'theme/' + themeId() + '/' + f; }
+    function isDefaultAv(src) { return /(^|\/)theme\/([\w-]+\/)?profile\.png$/.test(src || ''); }
+    // 앱 아이콘: 'theme' = 테마 따라가기, 테마 이름, 'custom' = 내 사진
+    function iconChoice() { var v = lsGet('app_icon'); return v === 'custom' && lsGet('app_icon_512') ? v : THEMES.some(function (t) { return t[0] === v; }) ? v : 'theme'; }
+    function iconURL(size, choice) {
+        choice = choice || iconChoice();
+        if (choice === 'custom') return lsGet(size >= 512 ? 'app_icon_512' : 'app_icon_180');
+        return 'theme/' + (choice === 'theme' ? themeId() : choice) + '/icon-' + size + '.png';
+    }
+    function applyIcon() {
+        var abs = function (u) { return /^data:/.test(u) ? u : new URL(u, location.href).href; };
+        var touch = document.querySelector('link[rel="apple-touch-icon"]'), fav = document.querySelector('link[rel="icon"]'), man = document.querySelector('link[rel="manifest"]');
+        if (touch) touch.href = iconURL(180);
+        if (fav) fav.href = iconURL(192);
+        if (man) {
+            var t = themeOf(themeId()), here = new URL('./', location.href).href;
+            man.href = 'data:application/manifest+json,' + encodeURIComponent(JSON.stringify({
+                name: '톡', short_name: '톡', start_url: here, scope: here, display: 'standalone', background_color: t[2], theme_color: t[2],
+                icons: [{ src: abs(iconURL(192)), sizes: '192x192', type: 'image/png' }, { src: abs(iconURL(512)), sizes: '512x512', type: 'image/png' }]
+            }));
+        }
+    }
+    function applyTheme(id) {
+        if (id) lsSet('theme', id);
+        var t = themeOf(themeId());
+        document.documentElement.dataset.theme = t[0];
+        var mc = document.querySelector('meta[name="theme-color"]'); if (mc) mc.content = t[2];
+        $$('img').forEach(function (i) { if (isDefaultAv(i.getAttribute('src'))) i.src = themeImg('profile.png'); });
+        var h = $('.setup-art'); if (h) h.src = themeImg('hello.png');
+        if (typeof avURL === 'string' && isDefaultAv(avURL)) avURL = themeImg('profile.png');
+        applyIcon();
+    }
+    applyTheme();
+    // 내 사진 → 정사각형으로 잘라 180 · 512 아이콘
+    function makeIcon(file) {
+        return new Promise(function (ok, no) {
+            var img = new Image(), u = URL.createObjectURL(file);
+            img.onload = function () {
+                var out = {}, side = Math.min(img.width, img.height), sx = (img.width - side) / 2, sy = (img.height - side) / 2;
+                [180, 512].forEach(function (n) {
+                    var c = document.createElement('canvas'); c.width = c.height = n;
+                    var g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, n, n);
+                    g.imageSmoothingQuality = 'high'; g.drawImage(img, sx, sy, side, side, 0, 0, n, n);
+                    out[n] = c.toDataURL('image/png');
+                });
+                URL.revokeObjectURL(u); ok(out);
+            };
+            img.onerror = function () { URL.revokeObjectURL(u); no(new Error('사진을 열 수 없어요')); };
+            img.src = u;
+        });
+    }
+
     // 화면 높이 (폰 키보드가 올라와도 입력창이 보이게)
+    // iOS는 키보드가 올라오면 페이지 전체를 아래로 밀어서(보이는 영역이 offsetTop 만큼 내려감) 앱이 위로 밀려 올라가 보였음.
+    // → 앱을 화면에 고정하고, 보이는 영역의 높이 · 위치를 그대로 따라가게 함
     if (window.visualViewport) {
-        var vv = window.visualViewport, fit = function () { document.documentElement.style.setProperty('--app-h', vv.height + 'px'); window.scrollTo(0, 0); };
-        vv.addEventListener('resize', fit); fit();
+        var vv = window.visualViewport, rootSt = document.documentElement.style, fitRaf = 0;
+        var fit = function () {
+            cancelAnimationFrame(fitRaf);
+            fitRaf = requestAnimationFrame(function () {
+                rootSt.setProperty('--app-h', vv.height + 'px');
+                rootSt.setProperty('--app-top', Math.max(0, vv.offsetTop) + 'px');
+            });
+        };
+        vv.addEventListener('resize', fit); vv.addEventListener('scroll', fit); fit();
+        // 키보드가 올라오는 동안 iOS가 늦게 스크롤하는 경우가 있어서 몇 번 더 맞춤
+        document.addEventListener('focusin', function () { fit(); setTimeout(fit, 120); setTimeout(fit, 350); setTimeout(fit, 700); });
+        document.addEventListener('focusout', function () { setTimeout(fit, 120); setTimeout(fit, 400); });
     }
 
     // ---------------------------------------------------------------- 탭
@@ -214,6 +285,7 @@
     }
     function startSetup() {
         show('setup');
+        applyTheme();
         var repo = Core.repo();
         $$('#setup .repo-name').forEach(function (e) { e.textContent = repo; });
         $$('#setup .repo-only').forEach(function (e) { e.textContent = repo.split('/')[1] || repo; });
@@ -326,7 +398,7 @@
     var avURL = '';
     async function header() {
         $('#topName').textContent = C('ai_name') || 'AI';
-        avURL = 'theme/profile.png';
+        avURL = themeImg('profile.png');
         if (cfg && cfg.ai_photo) { try { avURL = (await Core.imageURL(cfg.ai_photo)) || avURL; } catch (e) {} }
         $$('img.av[data-ai]').forEach(function (i) { i.src = avURL; });
         if (tab === 'rooms') renderRooms();
@@ -780,7 +852,7 @@
     }
     function renderRooms() {
         var list = allMsgs().filter(function (m) { return m.img || !oocOnly(m.text); }), last = list[list.length - 1], n = unreadN();
-        $('#roomList').innerHTML = '<div class="room-row" id="openRoom"><img class="av room-av" src="' + esc(avURL || 'theme/profile.png') + '" alt="">' +
+        $('#roomList').innerHTML = '<div class="room-row" id="openRoom"><img class="av room-av" src="' + esc(avURL || themeImg('profile.png')) + '" alt="">' +
             '<div class="room-mid"><b>' + esc(C('ai_name') || 'AI') + '</b><span class="room-pv">' + esc(running || revealing ? '입력 중…' : preview(last)) + '</span></div>' +
             '<div class="room-end"><span class="room-tm">' + (last ? listTime(last.at) : '') + '</span>' + (n ? '<em class="badge">' + (n > 99 ? '99+' : n) + '</em>' : '') + '</div></div>';
         $('#openRoom').onclick = function () { show('chat'); };
@@ -1442,7 +1514,7 @@
 
         // 1. 프로필
         h.push('<details class="card" open><summary>프로필</summary>' +
-            '<div class="row-prof"><img class="av" id="setAv" src="theme/profile.png" alt=""><div class="btns"><button class="btn small" id="pickAv">프사 바꾸기</button>' +
+            '<div class="row-prof"><img class="av" id="setAv" src="' + themeImg('profile.png') + '" alt=""><div class="btns"><button class="btn small" id="pickAv">프사 바꾸기</button>' +
             '<button class="btn small" id="clearAv">기본 그림</button><input type="file" id="avIn" accept="image/*" hidden></div></div>' +
             '<div class="grid2">' + fld('ai_name', 'AI 이름', '', 'text') + fld('user_name', 'AI가 나를 부를 이름', '', 'text') + '</div><br>' +
             fld('timezone', '시간대', '이 기기의 시간대: ' + esc(deviceTZ()) + ' (같아야 해요)', 'text', { ph: 'Asia/Seoul' }) + '</details>');
@@ -1590,6 +1662,30 @@
         // 9. 보관함
         h.push('<details class="card" id="archCard"><summary>보관함<span class="sum-sub">지난달까지 대화</span></summary><div id="archList" class="muted">여는 중…</div></details>');
 
+        // 테마 · 앱 아이콘
+        var cur = themeId(), ic = iconChoice();
+        var icOpt = function (val, label, src) {
+            return '<button type="button" class="ic-pick' + (ic === val ? ' on' : '') + '" data-icon-pick="' + val + '">' +
+                (src ? '<img src="' + esc(src) + '" alt="">' : '<span class="ic-add">＋</span>') + '<span>' + esc(label) + '</span></button>';
+        };
+        h.push('<details class="card" id="themeCard"><summary>테마<span class="sum-sub">' + esc(themeOf(cur)[1]) + '</span></summary>' +
+            '<p class="desc">누르면 바로 바뀌어요. 이 기기에만 적용돼요.</p><div class="th-grid">' + THEMES.map(function (t) {
+                var b = 'theme/' + t[0] + '/';
+                return '<button type="button" class="th-card' + (t[0] === cur ? ' on' : '') + '" data-theme-pick="' + t[0] + '">' +
+                    '<span class="th-prev" style="background:' + t[2] + ' url(' + b + 'bg.jpg) center / cover;color:' + t[3] + '">' +
+                    '<i class="th-b" style="border-image-source:url(' + b + 'bubble.png)">안녕!</i>' +
+                    '<i class="th-b me" style="border-image-source:url(' + b + 'bubble-me.png)">반가워</i>' +
+                    '<span class="th-tab"><img src="' + b + 'tab-chat-on.png" alt=""><img src="' + b + 'tab-rp.png" alt=""><img src="' + b + 'tab-letter.png" alt=""><img src="' + b + 'tab-set.png" alt=""></span></span>' +
+                    '<b>' + esc(t[1]) + (t[0] === cur ? ' <small>사용 중</small>' : '') + '</b></button>';
+            }).join('') + '</div>' +
+            '<div class="fld" style="margin-top:18px"><div class="lbl">앱 아이콘</div>' +
+            '<p class="desc">홈 화면 아이콘과 브라우저 탭 아이콘이에요. <b>이미 홈 화면에 추가했다면</b> 지우고 다시 추가해야 바뀌어요.</p><div class="ic-grid">' +
+            icOpt('theme', '테마 따라가기', iconURL(180, 'theme')) +
+            THEMES.map(function (t) { return icOpt(t[0], t[1], iconURL(180, t[0])); }).join('') +
+            icOpt('custom', lsGet('app_icon_180') ? '내 사진' : '사진 고르기', lsGet('app_icon_180')) +
+            '</div>' + (lsGet('app_icon_180') ? '<button type="button" class="btn small" id="iconRepick" style="margin-top:8px">다른 사진으로 바꾸기</button>' : '') +
+            '<input type="file" id="iconIn" accept="image/*" hidden></div></details>');
+
         // 10. 이 기기
         h.push('<details class="card"><summary>이 기기</summary>' +
             '<p class="desc">저장소: <b>' + esc(Core.repo()) + '</b> · <a href="https://github.com/' + esc(Core.repo()) + '/actions" target="_blank" rel="noopener">Actions 기록 열기</a></p>' +
@@ -1611,6 +1707,27 @@
         $$('#setBody details').forEach(function (d) { d.addEventListener('toggle', function () { $$('textarea', d).forEach(autoGrow); }); });
         buildSetMenu();
         setAvatar();
+        bindTheme();
+    }
+    function bindTheme() {
+        var card = $('#themeCard'); if (!card) return;
+        card.onclick = function (e) {
+            var t = e.target.closest('[data-theme-pick]'), i = e.target.closest('[data-icon-pick]');
+            if (e.target.closest('#iconRepick')) return $('#iconIn').click();
+            if (t) { applyTheme(t.dataset.themePick); header(); renderSettings(); toast(themeOf(themeId())[1] + ' 테마로 바꿨어요', 1500); return; }
+            if (!i) return;
+            var v = i.dataset.iconPick;
+            if (v === 'custom' && !lsGet('app_icon_512')) return $('#iconIn').click();
+            lsSet('app_icon', v); applyIcon(); renderSettings(); toast('앱 아이콘을 바꿨어요. 홈 화면에 다시 추가하면 보여요', 2500);
+        };
+        $('#iconIn').onchange = async function () {
+            var f = this.files && this.files[0]; this.value = ''; if (!f) return;
+            try {
+                var o = await makeIcon(f);
+                lsSet('app_icon_180', o[180]); lsSet('app_icon_512', o[512]); lsSet('app_icon', 'custom');
+                applyIcon(); renderSettings(); toast('앱 아이콘을 바꿨어요. 홈 화면에 다시 추가하면 보여요', 2500);
+            } catch (err) { toast(err.message || '사진을 열 수 없어요'); }
+        };
     }
 
     // ---------------------------------------------------------------- 로그아웃
@@ -1646,6 +1763,7 @@
         mind: '<path d="M12 20v-3.5"/><path d="M8.5 16.5a5.5 5.5 0 1 1 7 0z"/><path d="M10 11.5c.6.8 1.2 1.2 2 1.2s1.4-.4 2-1.2"/>',
         box: '<rect x="3.5" y="4.5" width="17" height="4.5" rx="1.2"/><path d="M5 9v9.5h14V9"/><path d="M10 12.5h4"/>',
         device: '<rect x="6.5" y="3" width="11" height="18" rx="2.5"/><path d="M10.5 18h3"/>',
+        palette: '<path d="M12 3.5a8.5 8.5 0 1 0 0 17c1.2 0 1.8-.7 1.8-1.6 0-1.2-1-1.6-1-2.6 0-.9.7-1.5 1.7-1.5h2.2c2.1 0 3.8-1.7 3.8-3.9 0-4.1-3.8-7.4-8.5-7.4z"/><circle cx="7.8" cy="11" r="1.1"/><circle cx="10.2" cy="7.3" r="1.1"/><circle cx="14.6" cy="7.6" r="1.1"/>',
         dot: '<circle cx="12" cy="12" r="2.5"/>'
     };
     function ico(n) { return '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (ICO[n] || ICO.dot) + '</svg>'; }
@@ -1653,7 +1771,7 @@
         ['캐릭터', [['프로필', 'user', '이름 · 프사 · 시간대', 1], ['캐릭터', 'card', '', 1], ['페르소나', 'me', ''], ['프롬프트 · 문체', 'pen', ''], ['로어북', 'book', ''], ['정규식', 'swap', '']]],
         ['대화', [['행동', 'scene', ''], ['보이스톡 · 페이스톡', 'phone', ''], ['먼저 연락하기', 'mail', '']]],
         ['AI', [['AI 옵션', 'gear', '', 1], ['기억', 'mind', ''], ['보관함', 'box', '']]],
-        ['기타', [['이 기기', 'device', '알림 · 글자 크기 · 토큰 · 열쇠']]]
+        ['기타', [['테마', 'palette', ''], ['이 기기', 'device', '알림 · 글자 크기 · 토큰 · 열쇠']]]
     ];
     function secName(d) { var s = $('summary', d); return s ? s.firstChild.textContent.trim() : ''; }
     function buildSetMenu() {
@@ -1662,7 +1780,7 @@
         var note = $('#setBody > .note'); if (note) note.classList.add('sec-note');
         var name = C('ai_name'), me = C('user_name');
         var m = ['<div class="set-menu">',
-            '<button type="button" class="set-hero" data-sec="프로필"><img class="av" id="setHeroAv" src="theme/profile.png" alt="">' +
+            '<button type="button" class="set-hero" data-sec="프로필"><img class="av" id="setHeroAv" src="' + themeImg('profile.png') + '" alt="">' +
             '<span class="set-hero-txt"><b>' + esc(name || '캐릭터 이름을 정해 주세요') + '</b><small>' + (me ? esc(me) + '님과 대화 중' : '프로필 편집') + '</small></span><span class="set-go">›</span></button>'];
         if (!cfgExists) m.push('<div class="set-first"><b>처음이시죠?</b> <span class="req">필수</span> 표시된 3가지를 채우고 아래 <b>저장</b>을 누르면 대화를 시작할 수 있어요.<br><small>모델 이름은 <b>AI 옵션</b>에 넣어요.</small></div>');
         SET_MENU.forEach(function (g) {
@@ -1715,7 +1833,7 @@
     }
     async function setAvatar() {
         var p = draft.ai_photo, els = [$('#setAv'), $('#setHeroAv')].filter(Boolean); if (!els.length) return;
-        var src = 'theme/profile.png';
+        var src = themeImg('profile.png');
         if (p) { try { src = (await Core.imageURL(p)) || src; } catch (e) {} }
         els.forEach(function (el) { el.src = src; });
     }
