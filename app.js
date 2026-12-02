@@ -1598,11 +1598,29 @@
 
     // ---------------------------------------------------------------- 설정 목록 (카톡 설정처럼: 목록 → 누르면 그 항목 화면)
     var setSec = null;   // 지금 열린 항목 이름 (null = 목록)
+    // 픽토그램 (선 아이콘, 글자색을 따라감)
+    var ICO = {
+        user: '<circle cx="12" cy="8.5" r="3.6"/><path d="M4.8 19.6c1.2-3.4 4-5.1 7.2-5.1s6 1.7 7.2 5.1"/>',
+        card: '<rect x="4" y="3.5" width="16" height="17" rx="2.5"/><circle cx="12" cy="9.5" r="2.6"/><path d="M8 16.5c.9-1.7 2.3-2.5 4-2.5s3.1.8 4 2.5"/>',
+        me: '<circle cx="9" cy="9" r="3.2"/><path d="M3.5 19c.9-3 3-4.6 5.5-4.6s4.6 1.6 5.5 4.6"/><path d="M15.5 6.5h5M15.5 10h5M17.5 13.5h3"/>',
+        pen: '<path d="M14.5 5.5l4 4L8.5 19.5H4.5v-4z"/><path d="M12.5 7.5l4 4"/>',
+        book: '<path d="M4 5.5c2.7-1.2 5.4-1.2 8 .8v13c-2.6-2-5.3-2-8-.8z"/><path d="M20 5.5c-2.7-1.2-5.4-1.2-8 .8v13c2.6-2 5.3-2 8-.8z"/>',
+        swap: '<path d="M5 8.5h12.5l-3-3"/><path d="M19 15.5H6.5l3 3"/>',
+        scene: '<path d="M4 4.5h16v11H4z"/><path d="M8.5 19.5h7M12 15.5v4"/><circle cx="9.5" cy="9" r="1.4"/><path d="M6.5 13.5l3.2-2.6 2.6 2 2.7-2.9 2.5 3.5"/>',
+        phone: '<path d="M6.6 3.5l2.6 3.3-1.6 2.2a12 12 0 0 0 7.4 7.4l2.2-1.6 3.3 2.6-1.4 3.1c-8.4.2-15.8-7.2-15.6-15.6z"/>',
+        mail: '<rect x="3.5" y="5.5" width="17" height="13" rx="2.5"/><path d="M4 7l8 6 8-6"/>',
+        gear: '<circle cx="12" cy="12" r="3"/><path d="M12 3.5v2.3M12 18.2v2.3M3.5 12h2.3M18.2 12h2.3M6 6l1.6 1.6M16.4 16.4L18 18M6 18l1.6-1.6M16.4 7.6L18 6"/>',
+        mind: '<path d="M12 20v-3.5"/><path d="M8.5 16.5a5.5 5.5 0 1 1 7 0z"/><path d="M10 11.5c.6.8 1.2 1.2 2 1.2s1.4-.4 2-1.2"/>',
+        box: '<rect x="3.5" y="4.5" width="17" height="4.5" rx="1.2"/><path d="M5 9v9.5h14V9"/><path d="M10 12.5h4"/>',
+        device: '<rect x="6.5" y="3" width="11" height="18" rx="2.5"/><path d="M10.5 18h3"/>',
+        dot: '<circle cx="12" cy="12" r="2.5"/>'
+    };
+    function ico(n) { return '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (ICO[n] || ICO.dot) + '</svg>'; }
     var SET_MENU = [
-        ['캐릭터', [['프로필', '🙂', '이름 · 프사 · 시간대', 1], ['캐릭터', '📝', '', 1], ['페르소나', '🙋', ''], ['프롬프트 · 문체', '✍️', ''], ['로어북', '📚', ''], ['정규식', '🔁', '']]],
-        ['대화', [['행동', '🎭', ''], ['보이스톡 · 페이스톡', '📞', ''], ['먼저 연락하기', '💌', '']]],
-        ['AI', [['AI 옵션', '⚙️', '', 1], ['기억', '🧠', ''], ['보관함', '🗄️', '']]],
-        ['기타', [['이 기기', '📱', '알림 · 글자 크기 · 토큰 · 열쇠']]]
+        ['캐릭터', [['프로필', 'user', '이름 · 프사 · 시간대', 1], ['캐릭터', 'card', '', 1], ['페르소나', 'me', ''], ['프롬프트 · 문체', 'pen', ''], ['로어북', 'book', ''], ['정규식', 'swap', '']]],
+        ['대화', [['행동', 'scene', ''], ['보이스톡 · 페이스톡', 'phone', ''], ['먼저 연락하기', 'mail', '']]],
+        ['AI', [['AI 옵션', 'gear', '', 1], ['기억', 'mind', ''], ['보관함', 'box', '']]],
+        ['기타', [['이 기기', 'device', '알림 · 글자 크기 · 토큰 · 열쇠']]]
     ];
     function secName(d) { var s = $('summary', d); return s ? s.firstChild.textContent.trim() : ''; }
     function buildSetMenu() {
@@ -1619,7 +1637,7 @@
             if (!rows.length) return;
             m.push('<div class="set-group"><div class="set-gtitle">' + g[0] + '</div><div class="set-list">' + rows.map(function (it) {
                 var d = cards[it[0]], sub = $('.sum-sub', d), subTxt = it[2] || (sub ? sub.textContent : '');
-                return '<button type="button" class="set-item" data-sec="' + esc(it[0]) + '"><span class="set-ic">' + it[1] + '</span>' +
+                return '<button type="button" class="set-item" data-sec="' + esc(it[0]) + '"><span class="set-ic">' + ico(it[1]) + '</span>' +
                     '<span class="set-txt"><b>' + esc(it[0]) + (it[3] && !cfgExists ? ' <span class="req">필수</span>' : '') + '</b>' + (subTxt ? '<small>' + esc(subTxt) + '</small>' : '') + '</span>' +
                     '<i class="set-dot" data-dot="' + esc(it[0]) + '" hidden></i><span class="set-go">›</span></button>';
             }).join('') + '</div></div>');
@@ -1627,7 +1645,7 @@
         // 목록에 없는 새 항목이 생겨도 빠지지 않게
         var listed = {}; SET_MENU.forEach(function (g) { g[1].forEach(function (it) { listed[it[0]] = 1; }); });
         var extra = Object.keys(cards).filter(function (k) { return !listed[k]; });
-        if (extra.length) m.push('<div class="set-group"><div class="set-list">' + extra.map(function (k) { return '<button type="button" class="set-item" data-sec="' + esc(k) + '"><span class="set-ic">•</span><span class="set-txt"><b>' + esc(k) + '</b></span><span class="set-go">›</span></button>'; }).join('') + '</div></div>');
+        if (extra.length) m.push('<div class="set-group"><div class="set-list">' + extra.map(function (k) { return '<button type="button" class="set-item" data-sec="' + esc(k) + '"><span class="set-ic">' + ico('dot') + '</span><span class="set-txt"><b>' + esc(k) + '</b></span><span class="set-go">›</span></button>'; }).join('') + '</div></div>');
         m.push('</div>');
         body.insertAdjacentHTML('afterbegin', m.join(''));
         $$('#setBody [data-sec]').forEach(function (b) { b.onclick = function () { openSec(b.dataset.sec); }; });

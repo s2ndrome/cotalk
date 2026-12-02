@@ -421,7 +421,8 @@ body.selecting .row.picked .bub, body.selecting .row.picked .pic { filter: drop-
 .set-item { display: flex; align-items: center; gap: 12px; width: 100%; border: 0; background: none; text-align: left; padding: 11px 14px; }
 .set-item + .set-item { border-top: 1px solid #f1e6da; }
 .set-item:active, .set-hero:active { background: rgba(246, 237, 223, .9); }
-.set-ic { flex: none; width: 34px; height: 34px; border-radius: 11px; background: #fffbe2; display: grid; place-items: center; font-size: 17px; }
+.set-ic { flex: none; width: 34px; height: 34px; border-radius: 11px; background: #fffbe2; border: 1px solid #f1e3cf; color: var(--accent-strong); display: grid; place-items: center; }
+.set-ic svg { display: block; }
 .set-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .set-txt b { font-size: 15px; font-weight: 600; }
 .set-txt small { font-size: 12px; color: var(--sub); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
