@@ -271,6 +271,34 @@
 
     // ---------------------------------------------------------------- 설치 마법사
     // 단계: 1 토큰 → 2 열쇠 → 3 시작. 지금 단계만 보이고, 끝난 단계는 위 표시에 ✓
+    function setupMode(m) {
+        var login = m === 'login';
+        $('#stepLogin').hidden = !login; $('#toToken').hidden = !login;
+        $('#stepper').hidden = login; $('#toLogin').hidden = login;
+        $('#setupLead').textContent = login ? '아이디와 비밀번호로 로그인해요' : '두 가지만 넣으면 바로 시작할 수 있어요';
+        if (login) { $('#stepToken').hidden = $('#stepNewKey').hidden = $('#stepPasteKey').hidden = true; if (!$('#loginId').value) $('#loginId').value = lsGet('login_id'); }
+        else setupStep(1);
+    }
+    $('#toToken').onclick = function () { setupMode('token'); };
+    $('#toLogin').onclick = function () { setupMode('login'); };
+    $('#stepLogin').onsubmit = async function (e) {
+        e.preventDefault();
+        var btn = $('#loginOk'), id = $('#loginId').value.trim(), pw = $('#loginPw').value; $('#loginErr').textContent = '';
+        if (!id || !pw) { $('#loginErr').textContent = '아이디와 비밀번호를 넣어 주세요.'; return; }
+        busy(btn, true, '로그인 중…');
+        try {
+            await Core.login(id, pw);
+            try { await Core.api(''); }
+            catch (e2) {
+                Core.token(''); Core.keyText('');
+                throw new Error(e2.status === 401 ? '저장된 토큰의 기간이 끝났어요. 토큰으로 로그인한 뒤 설정 → 이 기기에서 아이디를 다시 만들어 주세요.' : errMsg(e2));
+            }
+            lsSet('login_id', id); $('#loginPw').value = '';
+            enter();
+        } catch (e3) { $('#loginErr').textContent = e3.message || '로그인하지 못했어요.'; }
+        busy(btn, false);
+    };
+    $('#loginId').oninput = $('#loginPw').oninput = function () { $('#loginErr').textContent = ''; };
     function setupStep(n, which) {
         $$('#stepper li').forEach(function (li, i) { li.classList.toggle('on', i === n - 1); li.classList.toggle('done', i < n - 1); });
         $('#stepToken').hidden = n !== 1;
@@ -290,7 +318,7 @@
         $$('#setup .repo-name').forEach(function (e) { e.textContent = repo; });
         $$('#setup .repo-only').forEach(function (e) { e.textContent = repo.split('/')[1] || repo; });
         $('#secretNew').href = 'https://github.com/' + repo + '/settings/secrets/actions/new';
-        setupStep(1);
+        setupMode(Core.token() ? 'token' : 'login');
         if (Core.token()) { setupStep(2, 'wait'); checkKeyStep().catch(function (e) { setupStep(1); $('#tokenErr').textContent = errMsg(e); }); }
     }
     // 보기 / 붙여넣기
@@ -1698,6 +1726,10 @@
             '<div class="fld"><div class="lbl">GitHub 토큰</div><p class="desc">기간이 끝났거나 권한을 바꾼 새 토큰을 넣을 때 "바꾸기"를 써요.</p><div class="btns"><button class="btn small" id="tokCopy">복사</button><button class="btn small" id="tokChange">바꾸기</button></div></div>' +
             '<div class="fld"><div class="lbl">열쇠</div><div class="keybox" id="keyShow" style="font-size:13px">••••••••  (누르면 보여요)</div>' +
             '<div class="btns" style="margin-top:8px"><button class="btn small" id="keyCopy">복사</button><button class="btn small danger" id="keyChange">바꾸기</button></div></div>' +
+            '<div class="fld"><div class="lbl">아이디 · 비밀번호<span class="cnt">' + (lsGet('login_id') ? '아이디: ' + esc(lsGet('login_id')) : '아직 없음') + '</span></div>' +
+            '<p class="desc">다른 기기에서 토큰 · 열쇠 대신 아이디와 비밀번호로 로그인할 수 있게 해요. 토큰을 바꾸면 여기서 다시 만들어 주세요.</p>' +
+            '<div class="btns"><button class="btn small primary" id="loginMake">' + (lsGet('login_id') ? '다시 만들기' : '만들기') + '</button>' +
+            (lsGet('login_id') ? '<button class="btn small danger" id="loginDel">지우기</button>' : '') + '</div></div>' +
             '<div class="fld"><div class="lbl">로그아웃</div><p class="desc">이 기기에서 토큰과 열쇠를 지우고 처음 화면으로 돌아가요. 대화는 저장소에 그대로 남아요.</p>' +
             '<button class="btn small danger" id="tokClear">로그아웃</button></div>' +
             '</details>');
@@ -1728,6 +1760,27 @@
                 applyIcon(); renderSettings(); toast('앱 아이콘을 바꿨어요. 홈 화면에 다시 추가하면 보여요', 2500);
             } catch (err) { toast(err.message || '사진을 열 수 없어요'); }
         };
+    }
+
+    // ---------------------------------------------------------------- 아이디 · 비밀번호 만들기
+    async function makeLogin() {
+        var inp = 'style="width:100%;border:1.5px solid var(--border);border-radius:10px;padding:9px 10px;margin:4px 0 10px;font-size:16px"';
+        var v = await modal('<p><b>아이디 · 비밀번호 만들기</b></p>' +
+            '<p class="desc">저장소가 공개라서 <b>비밀번호가 곧 자물쇠</b>예요. 10자 이상, 다른 곳에서 안 쓰는 비밀번호로 해 주세요.</p>' +
+            '<form autocomplete="on" onsubmit="return false"><label class="desc">아이디</label><input id="mkId" name="username" autocomplete="username" autocapitalize="off" spellcheck="false" ' + inp + ' value="' + esc(lsGet('login_id')) + '">' +
+            '<label class="desc">비밀번호 (10자 이상)</label><input id="mkPw" name="new-password" type="password" autocomplete="new-password" ' + inp + '>' +
+            '<label class="desc">비밀번호 확인</label><input id="mkPw2" type="password" autocomplete="new-password" ' + inp + '></form>',
+            [{ label: '취소', value: null }, { label: '만들기', cls: 'primary', value: function () { return { id: $('#mkId').value.trim(), pw: $('#mkPw').value, pw2: $('#mkPw2').value }; } }]);
+        if (!v) return;
+        var why = !v.id ? '아이디를 넣어 주세요.' : v.id.length < 3 ? '아이디는 3자 이상이에요.' : v.pw.length < 10 ? '비밀번호는 10자 이상이어야 해요.' : v.pw !== v.pw2 ? '비밀번호 확인이 달라요.' : '';
+        if (why) { toast(why, 2500); return makeLogin(); }
+        toast('만드는 중…', 4000);
+        try {
+            var old = lsGet('login_id');
+            await Core.saveLogin(v.id, v.pw);
+            if (old && old.toLowerCase() !== v.id.toLowerCase()) { try { await Core.deleteLogin(old); } catch (e) {} }   // 아이디를 바꿨으면 옛 것은 지움
+            lsSet('login_id', v.id); toast('만들었어요. 1~2분 뒤부터 다른 기기에서 로그인할 수 있어요', 3500); renderSettings();
+        } catch (e) { fail(e); }
     }
 
     // ---------------------------------------------------------------- 로그아웃
@@ -1979,10 +2032,16 @@
                 [{ label: '취소', value: null }, { label: '저장', cls: 'primary', value: function () { return $('#newTok').value.trim(); } }]);
             if (!t) return;
             var old = Core.token(); Core.token(t);
-            try { await Core.api(''); toast('토큰을 바꿨어요'); } catch (e) { Core.token(old); toast('이 토큰으로는 저장소에 접근할 수 없어요', 3000); }
+            try { await Core.api(''); toast(lsGet('login_id') ? '토큰을 바꿨어요. 아이디 · 비밀번호도 다시 만들어 주세요' : '토큰을 바꿨어요', 3500); } catch (e) { Core.token(old); toast('이 토큰으로는 저장소에 접근할 수 없어요', 3000); }
         };
         $('#tokCopy').onclick = function () { copy(Core.token()); };
         $('#tokClear').onclick = logout;
+        $('#loginMake').onclick = makeLogin;
+        if ($('#loginDel')) $('#loginDel').onclick = async function () {
+            var id = lsGet('login_id');
+            if (!(await confirmBox('아이디 "' + id + '"를 지울까요? 다른 기기에서 이 아이디로 로그인할 수 없게 돼요.', '지우기', true))) return;
+            try { await Core.deleteLogin(id); lsSet('login_id', ''); toast('아이디를 지웠어요'); renderSettings(); } catch (e) { fail(e); }
+        };
         $('#keyShow').onclick = function () { this.textContent = Core.keyText(); };
         $('#fsSel').onchange = function (e) { e.stopPropagation(); chatFS(this.value); toast('글자 크기를 바꿨어요'); };
         $('#pushOn').onclick = function () { pushOn(); };

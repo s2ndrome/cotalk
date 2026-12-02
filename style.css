@@ -528,3 +528,10 @@ body.selecting .row.picked .bub, body.selecting .row.picked .pic { filter: drop-
 .ic-add { display: grid; place-items: center; font-size: 22px; color: var(--muted); box-shadow: inset 0 0 0 1.5px var(--border); }
 .ic-pick.on { border-color: var(--accent-strong); background: rgba(var(--soft-rgb), .7); }
 .ic-pick.on span { color: var(--accent-strong); font-weight: 700; }
+
+/* 로그인 */
+.inp-lbl { display: block; font-size: 13px; font-weight: 600; color: var(--text2); margin: 12px 0 0 2px; }
+.inp-lbl + .inp-group { margin-top: 6px; }
+#setup #loginId, #setup #loginPw { font-family: inherit; }
+.login-first { margin: 12px 0 0; font-size: 12px; }
+.link-btn { display: block; margin: 0 auto 10px; border: 0; background: none; color: var(--sub); font-size: 13px; text-decoration: underline; text-underline-offset: 3px; padding: 6px 10px; }

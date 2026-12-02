@@ -207,12 +207,67 @@
         return cur.data;
     }
 
+    // ---------------------------------------------------------------- 아이디 · 비밀번호 로그인
+    var LOGIN_ITER = 600000;
+    function normId(id) { return String(id || '').trim().toLowerCase(); }
+    async function loginPath(id) {
+        var h = new Uint8Array(await g.crypto.subtle.digest('SHA-256', te.encode('cotalk-login:' + OWNER.toLowerCase() + '/' + REPO.toLowerCase() + ':' + normId(id))));
+        return 'data/login/' + Array.from(h.slice(0, 16), function (b) { return b.toString(16).padStart(2, '0'); }).join('') + '.json';
+    }
+    async function pwKey(pw, salt, iter) {
+        var base = await g.crypto.subtle.importKey('raw', te.encode(String(pw)), 'PBKDF2', false, ['deriveKey']);
+        return g.crypto.subtle.deriveKey({ name: 'PBKDF2', salt: salt, iterations: iter, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+    }
+    // 토큰으로 들어온 기기에서: 지금 토큰 · 열쇠를 비밀번호로 잠가 저장
+    async function saveLogin(id, pw) {
+        if (!token() || !keyText()) throw new Error('토큰과 열쇠로 먼저 들어와 있어야 해요.');
+        var path = await loginPath(id), salt = g.crypto.getRandomValues(new Uint8Array(16)), iv = g.crypto.getRandomValues(new Uint8Array(12));
+        var k = await pwKey(pw, salt, LOGIN_ITER);
+        var ct = new Uint8Array(await g.crypto.subtle.encrypt({ name: 'AES-GCM', iv: iv }, k, te.encode(JSON.stringify({ t: token(), k: keyText() }))));
+        var body = new Uint8Array(iv.length + ct.length); body.set(iv); body.set(ct, iv.length);
+        var text = JSON.stringify({ v: 1, s: b64(salt), i: LOGIN_ITER, d: b64(body) });
+        var old = await readText(path);
+        await putText(path, text, old && old.sha);
+        return path;
+    }
+    async function deleteLogin(id) {
+        var path = await loginPath(id), old = await readText(path);
+        if (!old) return false;
+        await api('/contents/' + enc(path), { method: 'DELETE', body: { message: 'update', sha: old.sha, branch: BRANCH } });
+        return true;
+    }
+    // 로그인 화면: 토큰 없이 공개 파일을 읽음 (API → 사이트 → raw 순서로, 막 만든 파일도 찾게)
+    async function fetchLogin(path) {
+        var urls = [
+            { u: API + OWNER + '/' + REPO + '/contents/' + enc(path) + '?ref=' + BRANCH, h: { Accept: 'application/vnd.github.raw' } },
+            { u: path + '?t=' + Date.now() },
+            { u: 'https://raw.githubusercontent.com/' + OWNER + '/' + REPO + '/' + BRANCH + '/' + enc(path) + '?t=' + Date.now() }
+        ], notFound = 0;
+        for (var i = 0; i < urls.length; i++) {
+            try {
+                var r = await fetch(urls[i].u, { cache: 'no-store', headers: urls[i].h || {} });
+                if (r.ok) { var t = await r.text(); try { return JSON.parse(t); } catch (e) { continue; } }
+                if (r.status === 404) notFound++;
+            } catch (e) {}
+        }
+        throw Object.assign(new Error(notFound ? '그런 아이디가 없어요.' : '로그인 정보를 불러오지 못했어요. 인터넷 연결을 확인해 주세요.'), { code: notFound ? 'noid' : 'net' });
+    }
+    async function login(id, pw) {
+        var f = await fetchLogin(await loginPath(id));
+        var raw = unb64(f.d), k = await pwKey(pw, unb64(f.s), f.i || LOGIN_ITER), got;
+        try { got = JSON.parse(td.decode(await g.crypto.subtle.decrypt({ name: 'AES-GCM', iv: raw.slice(0, 12) }, k, raw.slice(12)))); }
+        catch (e) { throw Object.assign(new Error('비밀번호가 맞지 않아요.'), { code: 'badpw' }); }
+        token(got.t); keyText(got.k); aesKey = null;
+        return true;
+    }
+
     g.Core = {
         repo: function () { return OWNER + '/' + REPO; },
         token: token, keyText: keyText, newKey: newKey,
         seal: seal, unseal: unseal, b64: b64, unb64: unb64,
         api: api, readJSON: readJSON, modifyJSON: modifyJSON,
         uploadImage: uploadImage, imageURL: imageURL, uploadBytes: uploadBytes, mediaURL: mediaURL,
-        runAI: runAI, reloadUntilChanged: reloadUntilChanged
+        runAI: runAI, reloadUntilChanged: reloadUntilChanged,
+        saveLogin: saveLogin, deleteLogin: deleteLogin, login: login
     };
 })(typeof window !== 'undefined' ? window : globalThis);

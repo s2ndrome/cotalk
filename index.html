@@ -25,10 +25,26 @@
     <div class="setup-box">
       <img class="setup-art" src="theme/rilakkuma/hello.png" alt="">
       <h1>반가워요!</h1>
-      <p class="setup-lead">두 가지만 넣으면 바로 시작할 수 있어요</p>
-      <ol class="stepper" id="stepper"><li class="on"><i>1</i>토큰</li><li><i>2</i>열쇠</li><li><i>3</i>시작</li></ol>
+      <p class="setup-lead" id="setupLead">아이디와 비밀번호로 로그인해요</p>
 
-      <form class="step" id="stepToken" autocomplete="off">
+      <form class="step" id="stepLogin" autocomplete="on">
+        <h2>로그인</h2>
+        <label class="inp-lbl" for="loginId">아이디</label>
+        <div class="inp-group"><input id="loginId" name="username" autocomplete="username" autocapitalize="off" spellcheck="false" placeholder="아이디"></div>
+        <label class="inp-lbl" for="loginPw">비밀번호</label>
+        <div class="inp-group">
+          <input id="loginPw" name="password" type="password" autocomplete="current-password" placeholder="비밀번호">
+          <button type="button" class="inp-btn" data-eye="loginPw">보기</button>
+        </div>
+        <p class="err" id="loginErr"></p>
+        <button type="submit" class="btn primary wide" id="loginOk">로그인</button>
+        <p class="hint login-first">처음이라면 아래 <b>토큰으로 로그인</b>으로 시작한 뒤, <b>설정 → 이 기기</b>에서 아이디를 만들 수 있어요.</p>
+      </form>
+      <button type="button" class="link-btn" id="toToken">토큰으로 로그인</button>
+
+      <ol class="stepper" id="stepper" hidden><li class="on"><i>1</i>토큰</li><li><i>2</i>열쇠</li><li><i>3</i>시작</li></ol>
+
+      <form class="step" id="stepToken" autocomplete="off" hidden>
         <h2>GitHub 토큰 넣기</h2>
         <p class="hint">대화를 저장소 <b class="repo-name"></b>에 저장할 때 쓰는 출입증이에요. 한 번 넣으면 이 기기에 기억돼요.</p>
         <a class="btn wide ghost" id="tokenNew" href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">GitHub에서 토큰 만들기 ↗</a>
@@ -75,7 +91,8 @@
         <p class="err" id="keyErr"></p>
         <button type="submit" class="btn primary wide" id="keyOk">확인</button>
       </form>
-      <p class="setup-foot">토큰과 열쇠는 이 기기 브라우저에만 저장돼요.</p>
+      <button type="button" class="link-btn" id="toLogin" hidden>‹ 아이디로 로그인</button>
+      <p class="setup-foot">로그인 정보는 이 기기 브라우저에만 저장돼요.</p>
     </div>
   </section>
 
