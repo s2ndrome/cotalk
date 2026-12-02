@@ -953,18 +953,18 @@
     // 모델 토글: [ID, 이름, 계열]
     var MODELS = [['gemini-4-neon', '네온', 'Gemini 4'], ['gemini-4-argon', '아르곤', 'Gemini 4'], ['gemini-4-carbon', '카본', 'Gemini 4'],
                   ['gemini-4-hydrogen', '하이드로젠', 'Gemini 4'], ['claude-opus-5-5', '오푸스 5.5', 'Claude']];
-    // cur: 지금 첫 번째 모델 ('' = 비어 있음). same: '메시지와 같게' 칸을 보일지
-    function modelChips(key, cur, same) {
-        var known = MODELS.some(function (m) { return m[0] === cur; });
-        var items = (same ? [['', '메시지와 같게', '비워 두기']] : []).concat(MODELS);
-        if (cur && !known) items.push([cur, cur, '직접 넣은 모델']);
-        return '<div class="mchips" data-mk="' + key + '">' + items.map(function (m) {
-            return '<button type="button" class="mchip' + (m[0] === cur ? ' on' : '') + '" data-m="' + esc(m[0]) + '" aria-pressed="' + (m[0] === cur) + '"><b>' + esc(m[1]) + '</b><small>' + esc(m[2]) + '</small></button>';
-        }).join('') + '</div>';
+    // 모델 드롭다운. cur: 지금 첫 번째 모델 ('' = 비어 있음). same: '메시지와 같게'를 넣을지
+    function modelOpts(cur, same) {
+        var items = (same ? [['', '메시지와 같게', '']] : cur ? [] : [['', '모델을 골라 주세요', '']]).concat(MODELS);
+        if (cur && !MODELS.some(function (m) { return m[0] === cur; })) items.push([cur, cur, '직접 넣은 모델']);
+        return items.map(function (m) {
+            return '<option value="' + esc(m[0]) + '"' + (m[0] === cur ? ' selected' : '') + '>' + esc(m[1]) + (m[2] ? ' · ' + esc(m[2]) : '') + '</option>';
+        }).join('');
     }
+    function modelChips(key, cur, same) { return '<select class="msel" data-mk="' + key + '" data-same="' + (same ? 1 : '') + '">' + modelOpts(cur, same) + '</select>'; }
     // 고른 모델을 맨 앞으로, 나머지는 예비로 뒤에 둠. v === '' 이면 비움 (행동: 메시지 모델 따라감)
     function pickModel(list, v) { return v ? [v].concat((list || []).filter(function (x) { return x !== v; })) : []; }
-    function chipsOn(box, v) { $$('.mchip', box).forEach(function (b) { var on = b.dataset.m === v; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); }); }
+    function chipsOn(sel, v) { sel.innerHTML = modelOpts(v, !!sel.dataset.same); }
     var TOK = [1024, 2048, 4096, 8192, 16384, 32768, 65536], THINKS = ['off', 'low', 'medium', 'high'], THINK_KO = ['끄기', '낮음', '보통', '높음'];
     var csQueue = {}, csTimer = null;
     function csSet(path, v) {           // 바로 저장 (0.6초 모아서)
@@ -1007,9 +1007,8 @@
             row('로어북 주입 한도', (+cv('lore_budget', 4000)).toLocaleString() + '자', '조건이 맞는 로어북을 최대 몇 자까지 넣을지. 늘리면 설정을 더 반영하지만 비용이 늘어요.', range('csLore', 1000, 20000, 500, cv('lore_budget', 4000)), 'csLoreV');
         var b = sheet('채팅 설정 · ' + (rp ? '행동' : '카톡'), h);
         var on = function (id, fn) { var el = $('#' + id, b); if (el) el.addEventListener('input', function () { fn(el); }); };
-        $('.mchips', b).onclick = function (e) {
-            var c = e.target.closest('.mchip'); if (!c) return;
-            var v = c.dataset.m; chipsOn(this, v);
+        $('.msel', b).onchange = function () {
+            var v = this.value; if (!v && !rp) return;
             if (rp) { rpm = pickModel(rpm.length ? rpm : light, v); csSet('rp.models', rpm); }
             else { light = pickModel(light, v); csSet('models.light', light); }
         };
@@ -1541,7 +1540,7 @@
 
         // 7. AI 옵션
         h.push('<details class="card"' + (cfgExists ? '' : ' open') + '><summary>AI 옵션<span class="sum-sub">모델 · 생각 · 샘플링 · 한도</span></summary>' +
-            '<p class="desc">모델은 아래에서 눌러 골라요. 목록에 없는 모델은 "예비 모델 · 직접 넣기"에 ID를 넣으면 돼요. 오푸스(Claude)는 버텍스로만 되고, 창의성·top_p·top_k가 적용되지 않아요.</p>' +
+            '<p class="desc">모델은 아래 목록에서 골라요. 목록에 없는 모델은 "예비 모델 · 직접 넣기"에 ID를 넣으면 돼요. 오푸스(Claude)는 버텍스로만 되고, 창의성·top_p·top_k가 적용되지 않아요.</p>' +
             '<div class="grid2">' + fld('provider', '먼저 쓸 곳', 'Secret이 둘 다 있을 때', 'sel', { options: [['vertex', '버텍스 (VERTEX_JSON)'], ['studio', 'AI Studio (GEMINI_API_KEY)']] }) +
             fld('vertex_location', '버텍스 지역', '쉼표로 여러 개: 한도(429) 걸리면 다음 지역. 예: global, us-central1', 'text', { ph: 'global, us-central1' }) + '</div><br>' +
             '<div class="fld"><div class="lbl">메시지 모델</div><p class="desc">카톡 메시지 · 편지 답글 · 기억 정리</p>' + modelChips('models.light', (draft.models.light || [])[0] || '', false) + '</div>' +
@@ -1743,22 +1742,23 @@
     function bindSettings() {
         var body = $('#setBody');
         body.oninput = body.onchange = function (e) {
-            var el = e.target; if (!el.dataset || !el.dataset.k) return;
+            var el = e.target;
+            if (el.dataset && el.dataset.mk) {
+                if (e.type !== 'change') return;
+                var k = el.dataset.mk, list = pickModel(getP(draft, k), el.value);
+                setP(draft, k, list); chipsOn(el, el.value);
+                var ta = $('#f_' + k.replace(/\./g, '_')); if (ta) { ta.value = list.join('\n'); autoGrow(ta); }
+                return updateBar();
+            }
+            if (!el.dataset || !el.dataset.k) return;
             setP(draft, el.dataset.k, readField(el));
-            var mcs = $('.mchips[data-mk="' + el.dataset.k + '"]'); if (mcs) chipsOn(mcs, (getP(draft, el.dataset.k) || [])[0] || '');
+            var mcs = $('.msel[data-mk="' + el.dataset.k + '"]'); if (mcs) chipsOn(mcs, (getP(draft, el.dataset.k) || [])[0] || '');
             if (el.tagName === 'TEXTAREA') autoGrow(el);
             var c = $('[data-cnt="' + el.id + '"]'); if (c) c.textContent = el.value.length + '자';
             if (/enabled$/.test(el.dataset.k)) { var it = el.closest('.item'); if (it) it.classList.toggle('off', !el.checked); }
             updateBar();
         };
         body.onclick = function (e) {
-            var mc = e.target.closest('.mchip');
-            if (mc) {
-                var box = mc.closest('.mchips'), k = box.dataset.mk, list = pickModel(getP(draft, k), mc.dataset.m);
-                setP(draft, k, list); chipsOn(box, mc.dataset.m);
-                var ta = $('#f_' + k.replace(/\./g, '_')); if (ta) { ta.value = list.join('\n'); autoGrow(ta); }
-                updateBar(); return;
-            }
             var b = e.target.closest('[data-del], [data-mv]'); if (!b) return;
             var listName = b.dataset.del || b.dataset.list, i = +b.closest('.item').dataset.i, list = draft[listName];
             if (b.dataset.del) {
