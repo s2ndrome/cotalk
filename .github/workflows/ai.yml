@@ -35,10 +35,13 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+        continue-on-error: true
       - uses: actions/setup-python@v5
+        continue-on-error: true
         with:
           python-version: '3.12'
       - run: pip install -q cryptography 'anthropic[vertex]' pywebpush google-genai
+        continue-on-error: true
 
       - name: run
         # 실패해도 실행 전체는 실패로 안 침 → GitHub가 실패 메일을 안 보냄. 사이트가 '답장이 안 왔다'를 직접 알아채고 다시 요청함
@@ -77,6 +80,7 @@ jobs:
           exit 1
 
       - name: notify
+        continue-on-error: true
         env:
           VAULT_KEY: ${{ secrets.VAULT_KEY }}
         run: |

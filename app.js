@@ -186,7 +186,7 @@
         if (name === 'rooms') renderRooms();
         if (name === 'rp') { renderRp(); rpBottom(); rpFirst(); }
         if (name === 'letters') renderLetters();
-        if (name === 'settings') renderSettings();
+        if (name === 'settings') { setSec = null; renderSettings(); }
     }
     $$('#tabs button').forEach(function (b) {
         b.onclick = function () {
@@ -199,36 +199,78 @@
     });
 
     // ---------------------------------------------------------------- 설치 마법사
+    // 단계: 1 토큰 → 2 열쇠 → 3 시작. 지금 단계만 보이고, 끝난 단계는 위 표시에 ✓
+    function setupStep(n, which) {
+        $$('#stepper li').forEach(function (li, i) { li.classList.toggle('on', i === n - 1); li.classList.toggle('done', i < n - 1); });
+        $('#stepToken').hidden = n !== 1;
+        $('#stepNewKey').hidden = !(n === 2 && which === 'new');
+        $('#stepPasteKey').hidden = !(n === 2 && which === 'paste');
+        var f = n === 1 ? $('#tokenIn') : which === 'paste' ? $('#keyIn') : null;
+        if (f && !('ontouchstart' in window)) setTimeout(function () { f.focus(); }, 50);
+    }
+    function busy(btn, on, label) {
+        if (on) { btn.dataset.label = btn.textContent; btn.textContent = label || '확인 중…'; btn.disabled = true; }
+        else { btn.textContent = btn.dataset.label || btn.textContent; btn.disabled = false; }
+    }
     function startSetup() {
         show('setup');
-        $('#stepToken').hidden = false; $('#stepNewKey').hidden = true; $('#stepPasteKey').hidden = true;
-        if (Core.token()) { $('#tokenIn').value = '••••••••'; checkKeyStep(); }
+        var repo = Core.repo();
+        $$('#setup .repo-name').forEach(function (e) { e.textContent = repo; });
+        $$('#setup .repo-only').forEach(function (e) { e.textContent = repo.split('/')[1] || repo; });
+        $('#secretNew').href = 'https://github.com/' + repo + '/settings/secrets/actions/new';
+        setupStep(1);
+        if (Core.token()) { setupStep(2, 'wait'); checkKeyStep().catch(function (e) { setupStep(1); $('#tokenErr').textContent = errMsg(e); }); }
     }
-    $('#tokenOk').onclick = async function () {
-        var v = $('#tokenIn').value.trim(); $('#tokenErr').textContent = '';
-        if (!v || /^•+$/.test(v)) { if (Core.token()) return checkKeyStep(); $('#tokenErr').textContent = '토큰을 넣어 주세요.'; return; }
-        Core.token(v); this.disabled = true;
-        try { await Core.api(''); $('#tokenIn').value = '••••••••'; await checkKeyStep(); }
-        catch (e) { Core.token(''); $('#tokenErr').textContent = e.status === 404 || e.status === 401 ? '이 저장소(' + Core.repo() + ')에 접근할 수 없어요. 토큰의 저장소·권한을 확인해 주세요.' : errMsg(e); }
-        this.disabled = false;
+    // 보기 / 붙여넣기
+    $('#setup').addEventListener('click', function (e) {
+        var b = e.target.closest('[data-eye], [data-paste]'); if (!b) return;
+        if (b.dataset.eye) {
+            var i = $('#' + b.dataset.eye), show = i.type === 'password';
+            i.type = show ? 'text' : 'password'; b.textContent = show ? '숨기기' : '보기';
+        } else {
+            var t = $('#' + b.dataset.paste);
+            if (!navigator.clipboard || !navigator.clipboard.readText) { t.focus(); return toast('입력칸을 꾹 눌러 붙여넣기 해 주세요'); }
+            navigator.clipboard.readText().then(function (v) { t.value = v.trim(); t.dispatchEvent(new Event('input')); }, function () { t.focus(); toast('입력칸을 꾹 눌러 붙여넣기 해 주세요'); });
+        }
+    });
+    $('#tokenIn').oninput = function () { $('#tokenErr').textContent = ''; };
+    $('#keyIn').oninput = function () { $('#keyErr').textContent = ''; };
+    $('#stepToken').onsubmit = async function (e) {
+        e.preventDefault();
+        var btn = $('#tokenOk'), v = $('#tokenIn').value.trim(); $('#tokenErr').textContent = '';
+        if (!v) { $('#tokenErr').textContent = '토큰을 넣어 주세요.'; return; }
+        if (/\s/.test(v)) { $('#tokenErr').textContent = '토큰 중간에 띄어쓰기나 줄바꿈이 들어갔어요. 다시 복사해 주세요.'; return; }
+        Core.token(v); busy(btn, true);
+        try { await Core.api(''); $('#tokenIn').value = ''; await checkKeyStep(); }
+        catch (e2) {
+            Core.token(''); setupStep(1);
+            $('#tokenErr').textContent = e2.status === 401 ? '토큰이 틀렸거나 기간이 끝났어요. 새로 만들어 넣어 주세요.'
+                : e2.status === 404 || e2.status === 403 ? '이 토큰으로는 ' + Core.repo() + ' 저장소에 들어갈 수 없어요. "Only select repositories"에서 이 저장소를 골랐는지 확인해 주세요.'
+                : errMsg(e2);
+        }
+        busy(btn, false);
     };
     async function checkKeyStep() {
         if (Core.keyText()) return enter();
         var res = await Core.api('/contents/' + CONFIG + '?t=' + Date.now(), { raw: true });
         if (res.status === 404) {
             var k = Core.newKey(); $('#newKey').textContent = k; $('#newKey').dataset.k = k;
-            $('#stepNewKey').hidden = false; $('#stepPasteKey').hidden = true;
-        } else { $('#stepPasteKey').hidden = false; $('#stepNewKey').hidden = true; }
+            $('#keySaved').checked = false; $('#newKeyOk').disabled = true;
+            setupStep(2, 'new');
+        } else setupStep(2, 'paste');
     }
-    $('#copyNewKey').onclick = function () { copy($('#newKey').dataset.k); };
+    $('#copyNewKey').onclick = $('#newKey').onclick = function () { copy($('#newKey').dataset.k); };
+    $('#copySecretName').onclick = function () { copy('VAULT_KEY'); };
     $('#keySaved').onchange = function () { $('#newKeyOk').disabled = !this.checked; };
-    $('#newKeyOk').onclick = function () { Core.keyText($('#newKey').dataset.k); enter(true); };
-    $('#keyOk').onclick = async function () {
-        var v = $('#keyIn').value.replace(/\s+/g, ''); $('#keyErr').textContent = '';
-        if (!v) return;
-        Core.keyText(v);
-        try { await Core.readJSON(CONFIG, null); $('#keyIn').value = ''; enter(); }
-        catch (e) { Core.keyText(''); $('#keyErr').textContent = e.code === 'badkey' ? '열쇠가 맞지 않아요. 다시 확인해 주세요.' : errMsg(e); }
+    $('#newKeyOk').onclick = function () { setupStep(3); Core.keyText($('#newKey').dataset.k); enter(true); };
+    $('#stepPasteKey').onsubmit = async function (e) {
+        e.preventDefault();
+        var btn = $('#keyOk'), v = $('#keyIn').value.replace(/\s+/g, ''); $('#keyErr').textContent = '';
+        if (!v) { $('#keyErr').textContent = '열쇠를 넣어 주세요.'; return; }
+        Core.keyText(v); busy(btn, true);
+        try { await Core.readJSON(CONFIG, null); $('#keyIn').value = ''; setupStep(3); enter(); }
+        catch (e2) { Core.keyText(''); $('#keyErr').textContent = e2.code === 'badkey' ? '열쇠가 맞지 않아요. 처음 만든 열쇠를 다시 확인해 주세요.' : errMsg(e2); }
+        busy(btn, false);
     };
     function copy(t) {
         (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(function () { toast('복사했어요'); }, function () {
@@ -893,7 +935,7 @@
                 });
             }],
             ['채팅 설정 (모델 · 토큰 · 기억)', function () { chatSettings('rp'); }],
-            ['행동 설정 (문체 · 유저노트)', function () { show('settings'); }],
+            ['행동 설정 (문체 · 유저노트)', function () { show('settings'); openSec('행동'); }],
             ['새로 고침', function () { reload(); }]
         ]);
     };
@@ -1549,14 +1591,80 @@
 
         $('#setBody').innerHTML = h.join('');
         renderLore(); renderRx(); bindSettings(); updateBar();
-        $$('#setBody textarea').forEach(autoGrow);
         $$('#setBody details').forEach(function (d) { d.addEventListener('toggle', function () { $$('textarea', d).forEach(autoGrow); }); });
+        buildSetMenu();
         setAvatar();
     }
+
+    // ---------------------------------------------------------------- 설정 목록 (카톡 설정처럼: 목록 → 누르면 그 항목 화면)
+    var setSec = null;   // 지금 열린 항목 이름 (null = 목록)
+    var SET_MENU = [
+        ['캐릭터', [['프로필', '🙂', '이름 · 프사 · 시간대', 1], ['캐릭터', '📝', '', 1], ['페르소나', '🙋', ''], ['프롬프트 · 문체', '✍️', ''], ['로어북', '📚', ''], ['정규식', '🔁', '']]],
+        ['대화', [['행동', '🎭', ''], ['보이스톡 · 페이스톡', '📞', ''], ['먼저 연락하기', '💌', '']]],
+        ['AI', [['AI 옵션', '⚙️', '', 1], ['기억', '🧠', ''], ['보관함', '🗄️', '']]],
+        ['기타', [['이 기기', '📱', '알림 · 글자 크기 · 토큰 · 열쇠']]]
+    ];
+    function secName(d) { var s = $('summary', d); return s ? s.firstChild.textContent.trim() : ''; }
+    function buildSetMenu() {
+        var body = $('#setBody'), cards = {};
+        $$('#setBody > details.card').forEach(function (d) { d.open = false; d.classList.add('sec'); cards[secName(d)] = d; });
+        var note = $('#setBody > .note'); if (note) note.classList.add('sec-note');
+        var name = C('ai_name'), me = C('user_name');
+        var m = ['<div class="set-menu">',
+            '<button type="button" class="set-hero" data-sec="프로필"><img class="av" id="setHeroAv" src="theme/profile.png" alt="">' +
+            '<span class="set-hero-txt"><b>' + esc(name || '캐릭터 이름을 정해 주세요') + '</b><small>' + (me ? esc(me) + '님과 대화 중' : '프로필 편집') + '</small></span><span class="set-go">›</span></button>'];
+        if (!cfgExists) m.push('<div class="set-first"><b>처음이시죠?</b> <span class="req">필수</span> 표시된 3가지를 채우고 아래 <b>저장</b>을 누르면 대화를 시작할 수 있어요.<br><small>모델 이름은 <b>AI 옵션</b>에 넣어요.</small></div>');
+        SET_MENU.forEach(function (g) {
+            var rows = g[1].filter(function (it) { return cards[it[0]]; });
+            if (!rows.length) return;
+            m.push('<div class="set-group"><div class="set-gtitle">' + g[0] + '</div><div class="set-list">' + rows.map(function (it) {
+                var d = cards[it[0]], sub = $('.sum-sub', d), subTxt = it[2] || (sub ? sub.textContent : '');
+                return '<button type="button" class="set-item" data-sec="' + esc(it[0]) + '"><span class="set-ic">' + it[1] + '</span>' +
+                    '<span class="set-txt"><b>' + esc(it[0]) + (it[3] && !cfgExists ? ' <span class="req">필수</span>' : '') + '</b>' + (subTxt ? '<small>' + esc(subTxt) + '</small>' : '') + '</span>' +
+                    '<i class="set-dot" data-dot="' + esc(it[0]) + '" hidden></i><span class="set-go">›</span></button>';
+            }).join('') + '</div></div>');
+        });
+        // 목록에 없는 새 항목이 생겨도 빠지지 않게
+        var listed = {}; SET_MENU.forEach(function (g) { g[1].forEach(function (it) { listed[it[0]] = 1; }); });
+        var extra = Object.keys(cards).filter(function (k) { return !listed[k]; });
+        if (extra.length) m.push('<div class="set-group"><div class="set-list">' + extra.map(function (k) { return '<button type="button" class="set-item" data-sec="' + esc(k) + '"><span class="set-ic">•</span><span class="set-txt"><b>' + esc(k) + '</b></span><span class="set-go">›</span></button>'; }).join('') + '</div></div>');
+        m.push('</div>');
+        body.insertAdjacentHTML('afterbegin', m.join(''));
+        $$('#setBody [data-sec]').forEach(function (b) { b.onclick = function () { openSec(b.dataset.sec); }; });
+        openSec(setSec && cards[setSec] ? setSec : null, true);
+        markDirtySecs();
+    }
+    function openSec(name, keepScroll) {
+        var body = $('#setBody'), found = null;
+        $$('#setBody > details.sec').forEach(function (d) {
+            var on = !!name && secName(d) === name; d.classList.toggle('sec-on', on);
+            if (on) { found = d; if (!d.open) d.open = true; }
+        });
+        setSec = found ? name : null;
+        body.classList.toggle('paging', !!found);
+        body.classList.toggle('show-note', !!found && ['캐릭터', '페르소나', '프롬프트 · 문체', '로어북', '행동', '보이스톡 · 페이스톡', '먼저 연락하기'].indexOf(name) >= 0);
+        $('#setBack').hidden = !found;
+        $('#setTitle').textContent = found ? name : '설정';
+        if (found) $$('textarea', found).forEach(autoGrow);
+        if (!keepScroll) body.scrollTop = 0;
+    }
+    $('#setBack').onclick = function () { openSec(null); markDirtySecs(); };
+    // 고친 게 있는 항목 옆에 점
+    function markDirtySecs() {
+        if (!draft || !orig) return;
+        $$('#setBody > details.sec').forEach(function (d) {
+            var ch = $$('[data-k]', d).some(function (el) { return JSON.stringify(getP(draft, el.dataset.k)) !== JSON.stringify(getP(orig, el.dataset.k)); });
+            if (d.id === 'loreCard') ch = ch || JSON.stringify(draft.lorebook) !== JSON.stringify(orig.lorebook);
+            if (d.id === 'rxCard') ch = ch || JSON.stringify(draft.regex) !== JSON.stringify(orig.regex);
+            if (secName(d) === '프로필') ch = ch || draft.ai_photo !== orig.ai_photo;
+            var dot = $('[data-dot="' + secName(d) + '"]'); if (dot) dot.hidden = !ch;
+        });
+    }
     async function setAvatar() {
-        var p = draft.ai_photo, el = $('#setAv'); if (!el) return;
-        el.src = 'theme/profile.png';
-        if (p) { try { el.src = (await Core.imageURL(p)) || el.src; } catch (e) {} }
+        var p = draft.ai_photo, els = [$('#setAv'), $('#setHeroAv')].filter(Boolean); if (!els.length) return;
+        var src = 'theme/profile.png';
+        if (p) { try { src = (await Core.imageURL(p)) || src; } catch (e) {} }
+        els.forEach(function (el) { el.src = src; });
     }
 
     function renderLore() {

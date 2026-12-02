@@ -22,6 +22,7 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
+        continue-on-error: true
         with:
           sparse-checkout: |
             .github
@@ -29,15 +30,19 @@ jobs:
             data/config.json
           sparse-checkout-cone-mode: false
       - uses: actions/setup-python@v5
+        continue-on-error: true
         with:
           python-version: '3.12'
       - run: pip install -q cryptography
+        continue-on-error: true
       - name: check
+        continue-on-error: true
         id: check
         env:
           VAULT_KEY: ${{ secrets.VAULT_KEY }}
         run: python .github/scripts/ai.py tick --out "$GITHUB_OUTPUT"
       - name: send
+        continue-on-error: true
         if: steps.check.outputs.go == '1'
         env:
           GH_TOKEN: ${{ github.token }}
