@@ -431,3 +431,13 @@ body.selecting .row.picked .bub, body.selecting .row.picked .pic { filter: drop-
 .req { display: inline-block; vertical-align: 1px; font-size: 10.5px; font-weight: 700; color: #fff; background: #ff7b6e; border-radius: 6px; padding: 1px 5px; margin-left: 2px; }
 #setup .chk input { width: 18px; height: 18px; padding: 0; }
 .setup-box .setup-art { width: 150px; }
+
+/* 모델 토글 */
+.mchips { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 6px; }
+.mchip { border: 1.5px solid #e6d3c8; background: #fff; border-radius: 12px; padding: 8px 4px 7px; display: flex; flex-direction: column; align-items: center; gap: 1px;
+  color: var(--text); transition: background .12s, border-color .12s, color .12s; }
+.mchip b { font-size: 14px; font-weight: 700; }
+.mchip small { font-size: 10.5px; color: var(--sub); }
+.mchip.on { background: var(--accent-strong); border-color: var(--accent-strong); color: #fff; }
+.mchip.on small { color: rgba(255,255,255,.8); }
+.mchip:active { transform: scale(.97); }

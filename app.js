@@ -950,8 +950,21 @@
     }
 
     // ---------------------------------------------------------------- 채팅 설정 (케이브덕 종량제 설정처럼: 모델 · 토큰 · 추론 · 길이 · 기억)
-    var MODELS = [['gemini-4-carbon', 'Gemini 4 Carbon'], ['gemini-4-argon', 'Gemini 4 Argon'], ['gemini-4-neon', 'Gemini 4 Neon'],
-                  ['gemini-4-hydrogen', 'Gemini 4 Hydrogen'], ['claude-opus-5-5', 'Claude Opus 5.5']];
+    // 모델 토글: [ID, 이름, 계열]
+    var MODELS = [['gemini-4-neon', '네온', 'Gemini 4'], ['gemini-4-argon', '아르곤', 'Gemini 4'], ['gemini-4-carbon', '카본', 'Gemini 4'],
+                  ['gemini-4-hydrogen', '하이드로젠', 'Gemini 4'], ['claude-opus-5-5', '오푸스 5.5', 'Claude']];
+    // cur: 지금 첫 번째 모델 ('' = 비어 있음). same: '메시지와 같게' 칸을 보일지
+    function modelChips(key, cur, same) {
+        var known = MODELS.some(function (m) { return m[0] === cur; });
+        var items = (same ? [['', '메시지와 같게', '비워 두기']] : []).concat(MODELS);
+        if (cur && !known) items.push([cur, cur, '직접 넣은 모델']);
+        return '<div class="mchips" data-mk="' + key + '">' + items.map(function (m) {
+            return '<button type="button" class="mchip' + (m[0] === cur ? ' on' : '') + '" data-m="' + esc(m[0]) + '" aria-pressed="' + (m[0] === cur) + '"><b>' + esc(m[1]) + '</b><small>' + esc(m[2]) + '</small></button>';
+        }).join('') + '</div>';
+    }
+    // 고른 모델을 맨 앞으로, 나머지는 예비로 뒤에 둠. v === '' 이면 비움 (행동: 메시지 모델 따라감)
+    function pickModel(list, v) { return v ? [v].concat((list || []).filter(function (x) { return x !== v; })) : []; }
+    function chipsOn(box, v) { $$('.mchip', box).forEach(function (b) { var on = b.dataset.m === v; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); }); }
     var TOK = [1024, 2048, 4096, 8192, 16384, 32768, 65536], THINKS = ['off', 'low', 'medium', 'high'], THINK_KO = ['끄기', '낮음', '보통', '높음'];
     var csQueue = {}, csTimer = null;
     function csSet(path, v) {           // 바로 저장 (0.6초 모아서)
@@ -967,7 +980,6 @@
     function chatSettings(mode) {
         var rp = mode === 'rp', light = (cv('models.light', []) || []).slice(), rpm = (cv('rp.models', []) || []).slice();
         var cur = rp ? (rpm[0] || light[0] || '') : (light[0] || '');
-        var opts = MODELS.slice(); if (cur && !MODELS.some(function (m) { return m[0] === cur; })) opts.push([cur, cur + ' (직접 넣은 모델)']);
         var tk = rp ? 'rp.max_tokens' : 'max_tokens_chat', thk = rp ? 'rp.think' : 'think.chat';
         var tVal = +cv(tk, rp ? 8192 : 4096), tIdx = Math.max(0, TOK.findIndex(function (x) { return x >= tVal; })); if (tIdx < 0) tIdx = TOK.length - 1;
         var thVal = cv(thk, '') || cv('think.chat', 'high'), thIdx = Math.max(0, THINKS.indexOf(thVal));
@@ -977,9 +989,8 @@
         };
         var range = function (id, min, max, step, v) { return '<input type="range" class="cs-range" id="' + id + '" min="' + min + '" max="' + max + '" step="' + step + '" value="' + v + '">'; };
         var h = '<p class="desc">' + (rp ? '행동(직접 만나서)' : '카톡') + ' 대화에 쓰는 설정이에요. 바꾸면 바로 저장돼요. 사용한 토큰만큼 크레딧이 들어요.</p>' +
-            '<div class="cs-row"><div class="cs-head"><b>모델</b></div><select id="csModel" class="cs-select">' +
-            opts.map(function (m) { return '<option value="' + esc(m[0]) + '"' + (m[0] === cur ? ' selected' : '') + '>' + esc(m[1]) + '</option>'; }).join('') +
-            '</select><p class="desc">고른 모델이 먼저, 원래 넣어 둔 모델들은 안 될 때 예비로 써요. 이름이 틀리면 설정 → AI 옵션에서 고쳐 주세요.</p></div>' +
+            '<div class="cs-row"><div class="cs-head"><b>모델</b></div>' + modelChips('cs', cur, false) +
+            '<p class="desc">고른 모델이 먼저, 원래 넣어 둔 모델들은 안 될 때 예비로 써요.</p></div>' +
             row('최대 토큰', tIdx === TOK.length - 1 ? '제한 없음' : TOK[tIdx].toLocaleString(), 'AI 응답의 상한선 (생각 + 출력). 너무 낮으면 답이 잘려요.', range('csTok', 0, TOK.length - 1, 1, tIdx), 'csTokV') +
             row('추론 길이', THINK_KO[thIdx], '높을수록 깊게 생각하지만 느리고 비싸요. 카톡은 낮음이 자연스러워요.', range('csThink', 0, 3, 1, thIdx), 'csThinkV') +
             (rp ? '<div class="cs-row"><div class="cs-head"><b>출력 길이 지침</b><input type="checkbox" id="csLenOn"' + (cv('rp.len_on', true) ? ' checked' : '') + '></div>' +
@@ -996,10 +1007,11 @@
             row('로어북 주입 한도', (+cv('lore_budget', 4000)).toLocaleString() + '자', '조건이 맞는 로어북을 최대 몇 자까지 넣을지. 늘리면 설정을 더 반영하지만 비용이 늘어요.', range('csLore', 1000, 20000, 500, cv('lore_budget', 4000)), 'csLoreV');
         var b = sheet('채팅 설정 · ' + (rp ? '행동' : '카톡'), h);
         var on = function (id, fn) { var el = $('#' + id, b); if (el) el.addEventListener('input', function () { fn(el); }); };
-        $('#csModel', b).onchange = function () {
-            var v = this.value;
-            if (rp) csSet('rp.models', [v].concat(rpm.filter(function (x) { return x !== v; })).concat(rpm.length ? [] : light.filter(function (x) { return x !== v; })));
-            else csSet('models.light', [v].concat(light.filter(function (x) { return x !== v; })));
+        $('.mchips', b).onclick = function (e) {
+            var c = e.target.closest('.mchip'); if (!c) return;
+            var v = c.dataset.m; chipsOn(this, v);
+            if (rp) { rpm = pickModel(rpm.length ? rpm : light, v); csSet('rp.models', rpm); }
+            else { light = pickModel(light, v); csSet('models.light', light); }
         };
         on('csTok', function (el) { var i = +el.value; $('#csTokV', b).textContent = i === TOK.length - 1 ? '제한 없음' : TOK[i].toLocaleString(); csSet(tk, TOK[i]); });
         on('csThink', function (el) { $('#csThinkV', b).textContent = THINK_KO[+el.value]; csSet(thk, THINKS[+el.value]); });
@@ -1489,7 +1501,8 @@
             fld('rp.history', '기억할 장면 수', '최근 N개', 'num', { min: 4, max: 100 }) +
             fld('rp.kakao', '참고할 카톡 수', '최근 N개', 'num', { min: 0, max: 100 }) + '</div><br>' +
             fld('rp.web', '웹 검색 (Gemini만)', '', 'chk') +
-            fld('rp.models', '행동용 모델', '비우면 메시지용 모델. 긴 글이라 좋은 모델 추천 (한 줄에 하나)', 'lines', { ph: '예: gemini-4-carbon' }) + '</details>');
+            '<div class="fld"><div class="lbl">행동 모델</div><p class="desc">긴 글이라 좋은 모델을 추천해요</p>' + modelChips('rp.models', ((draft.rp || {}).models || [])[0] || '', true) + '</div>' +
+            '<details class="howto"><summary>예비 모델 · 직접 넣기</summary>' + fld('rp.models', '행동 모델 목록', '비우면 메시지 모델을 따라가요. 한 줄에 하나', 'lines', { ph: 'gemini-4-carbon' }) + '</details></details>');
 
         // 보이스톡 · 페이스톡
         var VOICES = [['Algieba', 'Algieba · 매끄럽고 부드러운 저음 (추천)'], ['Enceladus', 'Enceladus · 숨결 섞인 낮은 목소리 (추천)'], ['Charon', 'Charon · 차분한 중저음'],
@@ -1528,10 +1541,13 @@
 
         // 7. AI 옵션
         h.push('<details class="card"' + (cfgExists ? '' : ' open') + '><summary>AI 옵션<span class="sum-sub">모델 · 생각 · 샘플링 · 한도</span></summary>' +
-            '<p class="desc">모델 이름(ID)을 복사해 넣으세요. AI Studio 키는 AI Studio 모델 목록, 버텍스는 Vertex AI Model Garden의 ID (Claude도 됨: claude-opus-5-5). 한 줄에 하나, 위에서부터 시도해요. Claude엔 창의성·top_p·top_k가 적용되지 않아요.</p>' +
+            '<p class="desc">모델은 아래에서 눌러 골라요. 목록에 없는 모델은 "예비 모델 · 직접 넣기"에 ID를 넣으면 돼요. 오푸스(Claude)는 버텍스로만 되고, 창의성·top_p·top_k가 적용되지 않아요.</p>' +
             '<div class="grid2">' + fld('provider', '먼저 쓸 곳', 'Secret이 둘 다 있을 때', 'sel', { options: [['vertex', '버텍스 (VERTEX_JSON)'], ['studio', 'AI Studio (GEMINI_API_KEY)']] }) +
             fld('vertex_location', '버텍스 지역', '쉼표로 여러 개: 한도(429) 걸리면 다음 지역. 예: global, us-central1', 'text', { ph: 'global, us-central1' }) + '</div><br>' +
-            '<div class="grid2">' + fld('models.light', '메시지용 모델', '메시지·답글·기억', 'lines', { ph: '예: gemini-2.5-flash' }) + fld('models.main', '편지용 모델', '', 'lines', { ph: '예: gemini-2.5-pro' }) + '</div><br>' +
+            '<div class="fld"><div class="lbl">메시지 모델</div><p class="desc">카톡 메시지 · 편지 답글 · 기억 정리</p>' + modelChips('models.light', (draft.models.light || [])[0] || '', false) + '</div>' +
+            '<div class="fld"><div class="lbl">편지 모델</div>' + modelChips('models.main', (draft.models.main || [])[0] || '', false) + '</div>' +
+            '<details class="howto"><summary>예비 모델 · 직접 넣기</summary><p class="desc" style="margin-top:8px">고른 모델이 안 되면 아래 순서대로 시도해요. 한 줄에 하나.</p>' +
+            '<div class="grid2">' + fld('models.light', '메시지 모델 목록', '', 'lines', { ph: 'gemini-4-carbon' }) + fld('models.main', '편지 모델 목록', '', 'lines', { ph: 'gemini-4-hydrogen' }) + '</div></details><br>' +
             '<p class="desc">생각 단계: 높을수록 깊지만 느리고 무료 한도를 빨리 써요.</p>' +
             '<div class="grid2">' + fld('think.chat', '생각 (메시지)', '', 'sel', { options: THINK }) + fld('think.letter', '생각 (편지)', '', 'sel', { options: THINK }) + '</div><br>' +
             '<div class="grid2">' +
@@ -1729,12 +1745,20 @@
         body.oninput = body.onchange = function (e) {
             var el = e.target; if (!el.dataset || !el.dataset.k) return;
             setP(draft, el.dataset.k, readField(el));
+            var mcs = $('.mchips[data-mk="' + el.dataset.k + '"]'); if (mcs) chipsOn(mcs, (getP(draft, el.dataset.k) || [])[0] || '');
             if (el.tagName === 'TEXTAREA') autoGrow(el);
             var c = $('[data-cnt="' + el.id + '"]'); if (c) c.textContent = el.value.length + '자';
             if (/enabled$/.test(el.dataset.k)) { var it = el.closest('.item'); if (it) it.classList.toggle('off', !el.checked); }
             updateBar();
         };
         body.onclick = function (e) {
+            var mc = e.target.closest('.mchip');
+            if (mc) {
+                var box = mc.closest('.mchips'), k = box.dataset.mk, list = pickModel(getP(draft, k), mc.dataset.m);
+                setP(draft, k, list); chipsOn(box, mc.dataset.m);
+                var ta = $('#f_' + k.replace(/\./g, '_')); if (ta) { ta.value = list.join('\n'); autoGrow(ta); }
+                updateBar(); return;
+            }
             var b = e.target.closest('[data-del], [data-mv]'); if (!b) return;
             var listName = b.dataset.del || b.dataset.list, i = +b.closest('.item').dataset.i, list = draft[listName];
             if (b.dataset.del) {
