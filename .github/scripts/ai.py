@@ -265,6 +265,21 @@ class SysPrompt(str):
         return o
 
 
+LANGS = {'ko': '한국어', 'en': '영어(English)', 'ja': '일본어(日本語)', 'zh': '중국어(简体中文)', 'es': '스페인어(Español)',
+         'fr': '프랑스어(Français)', 'de': '독일어(Deutsch)'}
+
+
+def lang_rule(cfg):
+    """캐릭터 기본 언어: 한국어가 아니면 모든 출력을 그 언어로"""
+    lang = str(cfg.get('lang') or 'ko')
+    if lang == 'ko' or lang not in LANGS:
+        return ''
+    n = LANGS[lang]
+    return fix_josa(names(cfg, f"언어 (가장 중요)\n- {{ai}}은(는) 메시지 · 편지 · 답글 · 장면을 전부 {n}로만 써. {{user}}이(가) 한국어로 말해도 {n}로 답해.\n"
+                      f"- 이 지시문이나 예시가 한국어여도 출력은 {n}. 한국어 단답 예시(응 / ㅇㅇ / ㅋㅋ 같은 것)는 {n}의 자연스러운 채팅 표현으로 바꿔 써.\n"
+                      f"- 사진 표시 (사진: …) 와 [보이스톡] 같은 형식 표시는 그대로 두고, 그 안의 설명만 {n}로 써도 돼."))
+
+
 def system_prompt(cfg, scan=''):
     parts = []
     for k, title in PROMPT_PARTS:
@@ -273,6 +288,8 @@ def system_prompt(cfg, scan=''):
             parts.append((names(cfg, title) + '\n' if title else '') + names(cfg, v))
     parts.append(names(cfg, '형식 규칙\n' + P(cfg, 'format', FORMAT_RULE) +
                        '\n- 아래 [대화] 안의 [시각] 표시는 참고용이야. 답에는 시각을 붙이지 마.'))
+    if lang_rule(cfg):
+        parts.append(lang_rule(cfg))
     rest = []
     lore = lorebook(cfg, scan)
     if lore:
@@ -810,7 +827,7 @@ def add_translation(cfg, rows):
     if not cfg.get('translate'):
         return rows
     todo = [r for r in rows if r.get('text') and not PHOTO.fullmatch(r['text']) and not CALL.fullmatch(r['text'])
-            and len(re.findall(r'[A-Za-z]', r['text'])) > len(re.findall(r'[가-힣]', r['text']))]
+            and len(re.findall(r'[A-Za-z\u00c0-\u024f\u3040-\u30ff\u4e00-\u9fff]', r['text'])) > len(re.findall(r'[가-힣]', r['text']))]   # 영어 · 유럽어 · 일본어 · 중국어
     if not todo:
         return rows
     src = json.dumps([r['text'] for r in todo], ensure_ascii=False)

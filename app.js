@@ -33,7 +33,7 @@
         models: { main: [], light: [] },
         think: { chat: 'high', letter: 'high' },
         temperature: 0.95, top_p: 0.95, top_k: 0, max_tokens_chat: 4096, max_tokens_letter: 8192,
-        max_bubbles: 4, one_sentence: false, translate: false, max_chat_replies_per_day: 60, max_letter_replies: 5,
+        max_bubbles: 4, one_sentence: false, translate: false, lang: 'ko', max_chat_replies_per_day: 60, max_letter_replies: 5,
         memory_every: 40, memory_chars: 600, history: 30, history_days: 3, lore_scan: 8, lore_budget: 4000,
         provider: 'vertex', vertex_location: 'global', youtube: true, youtube_minutes: 10,
         nudge: false, nudge_hours: 6, nudge_quiet: '0-8', nudge_max: 2, nudge_mode: 'gap', nudge_per_day: 3, short_style: 'some',
@@ -1799,7 +1799,9 @@
             fld('prompt.scenario', '상황 · 세계관', '둘이 어떤 상황·세계에 있는지 (선택)', 'area') +
             fld('prompt.first', '첫 메시지', '대화가 비어 있을 때 {ai}이(가) 먼저 보내는 말. 줄마다 말풍선 하나.', 'area') +
             fld('prompt.examples', '말투 예시', '예시 대화 (선택)', 'area') +
-            fld('translate', '영어로 말하면 한국어 번역 보이기', '켜면 다음 답장부터 영어(외국어) 말풍선 밑에 작은 회색 글씨로 번역이 나와요. 번역에 AI를 한 번 더 써요.', 'chk') + '</details>');
+            fld('lang', '기본 언어', '이 캐릭터가 메시지 · 편지 · 행동을 이 언어로 써요 (다음 답장부터). 내가 한국어로 보내도 이 언어로 답해요.', 'sel',
+                { options: [['ko', '한국어'], ['en', '영어 (English)'], ['ja', '일본어 (日本語)'], ['zh', '중국어 (中文)'], ['es', '스페인어 (Español)'], ['fr', '프랑스어 (Français)'], ['de', '독일어 (Deutsch)']] }) +
+            fld('translate', '외국어로 말하면 한국어 번역 보이기', '켜면 다음 답장부터 영어 같은 외국어 말풍선 밑에 작은 회색 글씨로 번역이 나와요. 번역에 AI를 한 번 더 써요.', 'chk') + '</details>');
 
         // 3. 페르소나
         h.push('<details class="card"><summary>페르소나<span class="sum-sub">나에 대해</span></summary>' +
