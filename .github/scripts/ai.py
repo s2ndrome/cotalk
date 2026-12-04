@@ -1414,22 +1414,72 @@ def status_due(store, cfg):
     return not nxt or nxt <= stamp()
 
 
+def day_part(t):
+    h = t.hour
+    return ('새벽' if h < 5 else '이른 아침' if h < 8 else '아침' if h < 11 else '점심 무렵' if h < 14 else '오후' if h < 17
+            else '저녁' if h < 20 else '밤' if h < 23 else '늦은 밤')
+
+
+def status_norm(t):
+    return re.sub(r'[\s\W_]+', '', str(t or '')).lower()
+
+
+def status_similar(a, b):
+    """두 상태메시지가 거의 같은지: 똑같거나, 한쪽이 다른 쪽을 품거나, 글자가 많이 겹치면"""
+    import difflib
+    x, y = status_norm(a), status_norm(b)
+    if not x or not y:
+        return False
+    if x == y or (min(len(x), len(y)) >= 4 and (x in y or y in x)):
+        return True
+    return difflib.SequenceMatcher(None, x, y).ratio() >= 0.6
+
+
 def make_status(store, cfg):
-    old = (store.get('status') or {}).get('text') or ''
-    prompt = (f"{{ai}}이(가) 카톡 프로필 상태메시지를 직접 새로 바꾸려고 해. 요즘 기분 · 근황 · 최근 대화 · 성격에 어울리게.\n"
-              f"- 한 줄, 짧게 (20자 안쪽). 진짜 사람이 프로필에 걸어 두는 말처럼. 노래 가사 한 줄, 혼잣말, 근황, 기분 같은 것.\n"
-              f"- 지금 상태메시지: {old or '(없음)'} — 이것과는 다르게.\n"
-              f"- 상태메시지 글자만 출력해. 따옴표 · 설명 · 해시태그 없이.\n\n"
-              f"# 기억\n{memory(store)}\n\n# 최근 메시지\n{history(store, cfg, n=20, days=3) or '(없음)'}")
-    text = ''
-    model = ''
-    try:
-        text, model = gemini(models(cfg, 'light'), system_prompt(cfg, scan_text(store, cfg)), fix_josa(names(cfg, prompt)),
-                             max_tokens=1024, temperature=1.0, think_level='low')
-    except (Exception, SystemExit) as e:          # 실패해도 하루 뒤 다시 (20분마다 계속 부르지 않게)
-        print(f'[상태메시지 실패] {type(e).__name__}')
-    text = re.sub(r'</?reply>', '', regex(cfg, text or '')).strip()
-    text = (text.split('\n')[0] if text else '').strip().strip('"\'“”‘’「」『』').strip()[:60]
+    """캐릭터가 직접 프로필 상태메시지를 바꿈. 아무렇게나 만들지 않게:
+    캐릭터 프로필 · 말투 · 지금 시간 · 최근 대화 30개 · 지난 상태메시지를 다 보고, 지난 것과 비슷하면 다시 씀 (최대 3번)"""
+    t = now()
+    cur = store.get('status') or {}
+    prev = [x for x in (store.get('status_log') or [])[-10:] + ([cur] if cur.get('text') else []) if x.get('text')]
+    prev_txt = '\n'.join(f"- {x['text']}  ({str(x.get('at') or '')[:10]})" for x in reversed(prev)) or '(아직 없음)'
+    clip_ = lambda v, n: (v[:n] + '…') if len(v) > n else v
+    prof = []
+    for k, title in [('character', '캐릭터 설명'), ('scenario', '상황 · 세계관'), ('style', '문체 · 말투'), ('examples', '말투 예시'), ('user', '{user}에 대해')]:
+        v = P(cfg, k)
+        if v:
+            prof.append(f"## {title}\n{clip_(v, 2500)}")
+    convo = history(store, cfg, n=30, days=60) or '(최근 대화 없음)'
+    prompt = (f"{{ai}}이(가) 카톡 프로필 상태메시지를 직접 새로 바꾸려고 해.\n\n"
+              f"# 지금 시간 (아주 중요)\n{date_label(t.strftime('%Y-%m-%d'))} {t.strftime('%H:%M')} · {day_part(t)}\n"
+              f"- 지금 시각 · 요일 · 계절에 맞게. 예를 들어 새벽에 '좋은 아침', 평일 낮에 주말 얘기처럼 시간과 안 맞는 말은 절대 쓰지 마.\n\n"
+              f"# {{ai}}의 프로필 (이 사람이 직접 쓰는 거야)\n" + ('\n\n'.join(prof) or '(설정 없음)') + "\n\n"
+              f"# 최근 대화 (최근 30개, [시각] 포함)\n{convo}\n\n"
+              f"# 기억\n{memory(store)}\n\n"
+              f"# 지난 상태메시지 (최근 것부터)\n{prev_txt}\n\n"
+              "# 쓰는 법\n"
+              "- 위 프로필의 성격 · 말투 · 문체 그대로, 이 사람이 진짜 지금 이 시간에 프로필에 걸어 둘 법한 한 줄.\n"
+              "- 최근 대화와 기억에서 요즘 이 사람의 기분 · 근황 · 신경 쓰이는 일을 읽어서 자연스럽게 묻어나게. 대화 내용을 그대로 옮기거나 상대 이름을 대놓고 쓰지는 마.\n"
+              "- 지난 상태메시지들과 주제 · 표현 · 단어가 겹치지 않게 완전히 새롭게. 비슷한 말을 돌려 쓰는 것도 안 돼.\n"
+              "- 짧게 (대략 20자 안쪽, 길어도 한 줄). 노래 가사 한 줄, 혼잣말, 근황, 기분, 짧은 다짐 같은 것. 캐릭터에 맞으면 이모지 하나 정도는 괜찮아.\n"
+              "- 상태메시지 글자만 출력해. 따옴표 · 설명 · 해시태그 · 앞뒤 말 없이.")
+    sp = system_prompt(cfg, scan_text(store, cfg))
+    model, text, extra = '', '', ''
+    for attempt in range(3):
+        try:
+            out, model = gemini(models(cfg, 'light'), sp, fix_josa(names(cfg, prompt + extra)), max_tokens=1024, temperature=1.0, think_level='low')
+        except (Exception, SystemExit) as e:      # 실패해도 하루 뒤 다시 (20분마다 계속 부르지 않게)
+            print(f'[상태메시지 실패] {type(e).__name__}')
+            break
+        out = re.sub(r'</?reply>', '', regex(cfg, out or '')).strip()
+        out = (out.split('\n')[0] if out else '').strip().strip('"\'“”‘’「」『』').strip()[:60]
+        if not out:
+            continue
+        same = [x['text'] for x in prev if status_similar(out, x['text'])]
+        if not same:
+            text = out
+            break
+        print('[상태메시지] 지난 것과 비슷해서 다시 씀')
+        extra = f"\n\n(방금 쓴 '{out}'은(는) 지난 상태메시지 '{same[0]}'와(과) 너무 비슷해. 주제부터 완전히 다르게 다시.)"
     if not text:
         return {'status_retry': stamp(now() + timedelta(days=1))}
     return {'status': {'text': text, 'at': stamp(), 'next': status_next(), 'model': model}}
