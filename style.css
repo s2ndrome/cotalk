@@ -559,3 +559,4 @@ body.selecting .row.picked .bub, body.selecting .row.picked .pic { filter: drop-
 .fld > .chk + .desc { margin: 4px 0 0 26px; }
 .bub .tr { display: block; font-size: .82em; line-height: 1.35; color: var(--muted); margin-top: 3px; white-space: pre-wrap; word-break: break-word; }
 .fld > label.chk { justify-content: flex-start; font-weight: 600; font-size: 14px; }
+.th-card .th-sub { font-size: 11px; color: var(--sub); margin-top: -4px; padding-bottom: 4px; }

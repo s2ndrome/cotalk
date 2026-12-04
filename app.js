@@ -186,7 +186,10 @@
     function lsSet(k, v) { try { if (v) localStorage.setItem(k, v); else localStorage.removeItem(k); } catch (e) { toast('이 기기에 저장하지 못했어요'); } }
     function themeId() { var v = lsGet('theme'); return THEMES.some(function (t) { return t[0] === v; }) ? v : THEMES[0][0]; }
     function themeOf(id) { return THEMES.filter(function (t) { return t[0] === id; })[0] || THEMES[0]; }
-    function themeImg(f) { return 'theme/' + themeId() + '/' + f; }
+    // 채팅방 테마: 'theme_room:<캐릭터>' (비면 전체 테마)
+    function roomTheme(id) { var v = lsGet('theme_room:' + (id || CUR)); return THEMES.some(function (t) { return t[0] === v; }) ? v : ''; }
+    function shownTheme() { return (typeof tab !== 'undefined' && tab === 'chat' && roomTheme()) || themeId(); }   // 지금 화면에 쓰는 테마
+    function themeImg(f) { return 'theme/' + shownTheme() + '/' + f; }
     function isDefaultAv(src) { return /(^|\/)theme\/([\w-]+\/)?profile\.png$/.test(src || ''); }
     // 앱 아이콘: 'theme' = 테마 따라가기, 테마 이름, 'custom' = 내 사진
     function iconChoice() { var v = lsGet('app_icon'); return (v === 'custom' || v === 'char') && lsGet('app_icon_512') ? v : THEMES.some(function (t) { return t[0] === v; }) ? v : 'theme'; }
@@ -213,7 +216,7 @@
     }
     function applyTheme(id) {
         if (id) lsSet('theme', id);
-        var t = themeOf(themeId());
+        var t = themeOf(shownTheme());
         document.documentElement.dataset.theme = t[0];
         var mc = document.querySelector('meta[name="theme-color"]'); if (mc) mc.content = t[2];
         $$('img').forEach(function (i) { if (isDefaultAv(i.getAttribute('src'))) i.src = themeImg('profile.png'); });
@@ -274,6 +277,7 @@
         $$('#tabs button').forEach(function (b) { b.classList.toggle('on', b.dataset.tab === on); });
         $('#' + name).hidden = false;
         $('#drawer').hidden = true;
+        applyTheme();
         if (name === 'chat') { renderChat(); scrollBottom(); }
         if (name === 'rooms') { renderRooms(); refreshRooms(); }
         $$('.char-pick').forEach(function (b) { b.hidden = charList.length < 2; b.textContent = (C('ai_name') || 'AI') + ' ▾'; });
@@ -992,7 +996,7 @@
             var r = await Promise.all([Core.readJSON(CONFIG, null), Core.readJSON(CHAT, STORE0())]);
             cfg = r[0].data || {}; cfgExists = !!r[0].data; setStore(r[1].data);
         } catch (e) { fail(e); }
-        await header(); firstMessage(); refreshRooms();
+        applyTheme(); await header(); firstMessage(); refreshRooms();
         return true;
     }
     // 캐릭터 고르기 시트 (행동 · 편지 · 설정에서)
@@ -1061,6 +1065,7 @@
             '<button data-d="favs"><span>♡</span>하트 모아 보기</button><button data-d="photos"><span>🖼</span>사진</button>' +
             '<button data-d="search"><span>🔍</span>대화 검색</button><button data-d="letters"><span>✉</span>편지함</button>' +
             '<button data-d="chatset"><span>🎛</span>채팅 설정 (모델 · 토큰 · 기억)</button>' +
+            '<button data-d="roomtheme"><span>🎨</span>채팅방 테마</button>' +
             '<button data-d="reload"><span>↻</span>새로 고침</button><button data-d="settings"><span>⚙</span>설정</button>';
         $('#drawer').hidden = false;
     };
@@ -1076,6 +1081,7 @@
         else if (d === 'reload') { reload(); toast('새로 고침'); }
         else if (d === 'settings') show('settings');
         else if (d === 'chatset') chatSettings('chat');
+        else if (d === 'roomtheme') pickRoomTheme();
     };
     function showPhotos() {
         var pics = store.chat.filter(function (m) { return m.img; }).reverse();
@@ -1867,7 +1873,7 @@
                 (src ? '<img src="' + esc(src) + '" alt="">' : '<span class="ic-add">＋</span>') + '<span>' + esc(label) + '</span></button>';
         };
         h.push('<details class="card" id="themeCard"><summary>테마<span class="sum-sub">' + esc(themeOf(cur)[1]) + '</span></summary>' +
-            '<p class="desc">누르면 바로 바뀌어요. 이 기기에만 적용돼요.</p><div class="th-grid">' + THEMES.map(function (t) {
+            '<p class="desc">누르면 바로 바뀌어요. 이 기기에만 적용돼요. 채팅방마다 다르게 하려면 채팅방 <b>≡ → 채팅방 테마</b>.</p><div class="th-grid">' + THEMES.map(function (t) {
                 var b = 'theme/' + t[0] + '/';
                 return '<button type="button" class="th-card' + (t[0] === cur ? ' on' : '') + '" data-theme-pick="' + t[0] + '">' +
                     '<span class="th-prev" style="background:' + t[2] + ' url(' + b + 'bg.jpg) center / cover;color:' + t[3] + '">' +
@@ -1912,6 +1918,26 @@
         setAvatar();
         bindTheme();
         if ($('#charDel')) $('#charDel').onclick = deleteChar;
+    }
+    // 이 채팅방 테마 고르기
+    function themePrev(id, label, on, sub) {
+        var b = 'theme/' + id + '/', t = themeOf(id);
+        return '<button type="button" class="th-card' + (on ? ' on' : '') + '" data-room-theme="' + esc(sub ? '' : id) + '">' +
+            '<span class="th-prev" style="background:' + t[2] + ' url(' + b + 'bg.jpg) center / cover;color:' + t[3] + '">' +
+            '<i class="th-b" style="border-image-source:url(' + b + 'bubble.png)">안녕!</i><i class="th-b me" style="border-image-source:url(' + b + 'bubble-me.png)">반가워</i></span>' +
+            '<b>' + esc(label) + (on ? ' <small>사용 중</small>' : '') + '</b>' + (sub ? '<small class="th-sub">' + esc(sub) + '</small>' : '') + '</button>';
+    }
+    function pickRoomTheme() {
+        var cur = roomTheme(), name = C('ai_name') || 'AI';
+        var b = sheet(name + ' 채팅방 테마', '<p class="desc">이 채팅방에서만 쓰는 테마예요. 채팅 목록 · 설정은 전체 테마 그대로예요.</p><div class="th-grid">' +
+            themePrev(themeId(), '기본', !cur, '전체 테마 (' + themeOf(themeId())[1] + ')') +
+            THEMES.map(function (t) { return themePrev(t[0], t[1], cur === t[0]); }).join('') + '</div>');
+        $$('[data-room-theme]', b).forEach(function (el) {
+            el.onclick = function () {
+                lsSet('theme_room:' + CUR, el.dataset.roomTheme); applyTheme(); renderChat(true);
+                $('#sheet').hidden = true; toast(el.dataset.roomTheme ? themeOf(el.dataset.roomTheme)[1] + ' 테마로 바꿨어요' : '전체 테마를 따라가요', 1500);
+            };
+        });
     }
     function bindTheme() {
         var card = $('#themeCard'); if (!card) return;
