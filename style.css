@@ -885,3 +885,8 @@ input, textarea, select { font-size: 14.5px; letter-spacing: -.01em; }
 #setFor { display: block; font-size: 11px; color: #8b8b97; font-weight: 500; margin-top: 1px; }
 #setFor[hidden] { display: none; }
 #settings:not(.in-page) .set-top { align-items: flex-start; }
+
+/* 가로 스크롤 막기 (아이폰 사파리: 말풍선 꼬리처럼 살짝 삐져나온 것 때문에 옆으로 밀리던 것) */
+html, body, #app { overflow-x: hidden; }
+.msgs, .scroll, .rp-list, .sheet-body, .drawer-card { overflow-x: hidden; touch-action: pan-y; }
+:root[data-theme="imessage"] .msgs { overscroll-behavior-x: none; }
