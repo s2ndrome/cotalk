@@ -1087,7 +1087,8 @@
         if (charBusy()) return toast('답장을 받는 중이에요. 조금 뒤에 해 주세요', 2500);
         var v = await modal('<p><b>새 캐릭터</b></p><p class="desc">대화 · 기억 · 편지 · 행동은 캐릭터마다 따로예요.</p>' +
             '<label class="desc">캐릭터 이름</label><input id="ncName" autocomplete="off" style="width:100%;border:1.5px solid var(--border);border-radius:10px;padding:9px 10px;margin:4px 0 10px;font-size:16px">' +
-            '<label class="chk"><input type="checkbox" id="ncCopy" checked> 지금 캐릭터의 모델 · AI 옵션 · 내 정보(페르소나) 가져오기</label>',
+            '<label class="chk"><input type="checkbox" id="ncCopy" checked> 지금 캐릭터의 모델 · AI 옵션 · 프롬프트 · 문체 · 페르소나 가져오기</label>' +
+            '<p class="desc">가져와도 복사만 해요. 만든 뒤엔 캐릭터마다 따로 바꿀 수 있어요. 끄면 전부 빈칸에서 시작해요.</p>',
             [{ label: '취소', value: null }, { label: '만들기', cls: 'primary', value: function () { return { name: $('#ncName').value.trim(), copy: $('#ncCopy').checked }; } }]);
         if (!v) return;
         if (!v.name) { toast('이름을 넣어 주세요'); return newChar(); }
@@ -2079,7 +2080,8 @@
     var setPage = null;    // 지금 들어가 있는 항목 이름 (null = 목록)
     var IOS_GROUPS = [['프로필', '캐릭터', '페르소나'], ['프롬프트 · 문체', '로어북', '정규식'],
                       ['행동', '먼저 연락하기'], ['AI 옵션', '기억', '보관함'], ['테마', '이 기기']];
-    var IOS_HEAD = ['캐릭터', '대화', '연락', '데이터', '기기'];
+    var IOS_HEAD = ['캐릭터', '대화', '연락', '데이터', '모든 캐릭터 공통'];
+    var IOS_SHARED = { '테마': 1, '이 기기': 1 };   // 캐릭터와 상관없이 이 기기 전체에 적용되는 항목
     var IOS_ICON = {
         '프로필': 'user', '캐릭터': 'chat', '페르소나': 'persona',
         '프롬프트 · 문체': 'pen', '로어북': 'book', '정규식': 'code',
@@ -2116,6 +2118,7 @@
                 var on = c.id === CUR, mm = on ? { name: C('ai_name') || '새 캐릭터', av: avURL } : charMeta[c.id] || {};
                 return '<button type="button" class="char-chip' + (on ? ' on' : '') + '" data-char="' + esc(c.id) + '"><img src="' + esc(mm.av || themeImg('profile.png')) + '" alt=""><span>' + esc(mm.name || '…') + '</span></button>';
             }).join('') + '<button type="button" class="char-chip add" id="charAdd"><span class="plus">＋</span><span>추가</span></button></div>' +
+            '<p class="ios-for"><b>' + esc(C('ai_name') || '이 캐릭터') + '</b>의 설정이에요. 페르소나 · 프롬프트 · 문체 · 모델까지 캐릭터마다 따로 저장돼요.</p>' +
             (cfgExists ? '' : '<div class="set-first"><b>처음이시죠?</b> <span class="req">필수</span> 표시된 3가지를 채우고 아래 <b>저장</b>을 누르면 대화를 시작할 수 있어요.<br><small>모델 이름은 <b>AI 옵션</b>에 넣어요.</small></div>') +
             groups.map(function (g, gi) {
                 var rows = g.filter(function (n) { return n !== '프로필'; }).map(row).join('');
@@ -2148,6 +2151,7 @@
         body.classList.toggle('show-note', !!found && ['캐릭터', '페르소나', '프롬프트 · 문체', '로어북', '행동', '먼저 연락하기'].indexOf(name) >= 0);
         $('#setBack').hidden = !found;
         $('#setTitle').textContent = found ? name : '설정';
+        var sf = $('#setFor'); if (sf) { sf.hidden = !found; sf.textContent = IOS_SHARED[name] ? '모든 캐릭터 공통' : (C('ai_name') || '이 캐릭터') + ' 전용'; }
         $('#settings').classList.toggle('in-page', !!found);
         if (found) $$('textarea', found).forEach(autoGrow);
         if (!keepScroll) body.scrollTop = 0;
