@@ -33,7 +33,7 @@
         models: { main: [], light: [] },
         think: { chat: 'high', letter: 'high' },
         temperature: 0.95, top_p: 0.95, top_k: 0, max_tokens_chat: 4096, max_tokens_letter: 8192,
-        max_bubbles: 4, one_sentence: false, translate: false, lang: 'ko', max_chat_replies_per_day: 60, max_letter_replies: 5,
+        max_bubbles: 4, one_sentence: false, translate: false, lang: 'ko', status_auto: true, max_chat_replies_per_day: 60, max_letter_replies: 5,
         memory_every: 40, memory_chars: 600, history: 30, history_days: 3, lore_scan: 8, lore_budget: 4000,
         provider: 'vertex', vertex_location: 'global', youtube: true, youtube_minutes: 10,
         nudge: false, nudge_hours: 6, nudge_quiet: '0-8', nudge_max: 2, nudge_mode: 'gap', nudge_per_day: 3, short_style: 'some',
@@ -1011,17 +1011,46 @@
         if (PHOTO_RE.test(v)) return '사진';
         return v || 'OOC';
     }
+    // ---------------------------------------------------------------- 상태메시지 (캐릭터가 2~5일에 한 번 알아서 바꿈)
+    function statusText() { return (store && store.status && store.status.text) || ''; }
+    function statusWhen(at) {
+        var d = String(at).slice(0, 10), today = stamp().slice(0, 10);
+        var days = Math.round((new Date(d + 'T12:00:00') - new Date(today + 'T12:00:00')) / 864e5);
+        return days <= 0 ? '오늘' : days === 1 ? '내일' : days + '일 뒤 (' + (+d.slice(5, 7)) + '월 ' + (+d.slice(8, 10)) + '일)';
+    }
+    async function statusNow() {
+        if (charBusy()) return toast('답장을 받는 중이에요. 조금 뒤에 해 주세요', 2500);
+        var b = $('#statusNow'); if (b) { b.disabled = true; b.textContent = '바꾸는 중… (30초쯤)'; }
+        var old = store.updated_at, res;
+        try { res = await aiRun('status'); } catch (e) { res = 'error'; fail(e); }
+        if (res === 'success') { try { setStore(await Core.reloadUntilChanged(CHAT, STORE0(), old)); } catch (e) {} }
+        if (store.updated_at === old && res !== 'error') toast('바꾸지 못했어요. 잠시 뒤 다시 눌러 주세요', 3000);
+        else if (res === 'success') toast('상태메시지: ' + statusText(), 2500);
+        if (tab === 'settings') renderSettings(); else if (tab === 'rooms') renderRooms();
+    }
+    // 프로필 창 (채팅방에서 프사 · 이름을 누르면)
+    function showProfile() {
+        var log = (store.status_log || []).slice(-6).reverse();
+        var b = sheet('', '<div class="prof-card"><img class="prof-av" src="' + esc(avURL || themeImg('profile.png')) + '" alt="">' +
+            '<b class="prof-name">' + esc(C('ai_name') || 'AI') + '</b>' +
+            '<p class="prof-st">' + (statusText() ? esc(statusText()) : '<span class="muted">상태메시지 없음</span>') + '</p>' +
+            (store.status && store.status.at ? '<small class="prof-at">' + esc(dateLabel(store.status.at.slice(0, 10))) + '에 바꿈</small>' : '') + '</div>' +
+            (log.length ? '<p class="dr-head">지난 상태메시지</p><div class="prof-log">' + log.map(function (x) {
+                return '<div><span>' + esc(x.text || '') + '</span><small>' + esc((x.at || '').slice(5, 10).replace('-', '.')) + '</small></div>';
+            }).join('') + '</div>' : ''));
+        var av = $('.prof-av', b); if (av) av.onclick = function () { if (cfg && cfg.ai_photo) { $('#viewer img').src = avURL; $('#viewer').hidden = false; } };
+    }
     function roomLast(chat) { var l = (chat || []).filter(function (m) { return m.img || !oocOnly(m.text); }); return l[l.length - 1]; }
     function renderRooms() {
-        var cur = { id: CUR, name: C('ai_name') || 'AI', av: avURL || themeImg('profile.png'), last: roomLast(allMsgs()), unread: unreadN(), typing: aiTyping() };
+        var cur = { id: CUR, name: C('ai_name') || 'AI', av: avURL || themeImg('profile.png'), last: roomLast(allMsgs()), unread: unreadN(), typing: aiTyping(), status: statusText() };
         var rows = charList.map(function (c) {
             if (c.id === CUR) return cur;
             var m = charMeta[c.id] || {};
-            return { id: c.id, name: m.name || '불러오는 중…', av: m.av || themeImg('profile.png'), last: m.last, unread: m.unread || 0 };
+            return { id: c.id, name: m.name || '불러오는 중…', av: m.av || themeImg('profile.png'), last: m.last, unread: m.unread || 0, status: m.status || '' };
         }).sort(function (a, b) { return ((b.last && b.last.at) || '').localeCompare((a.last && a.last.at) || ''); });
         $('#roomList').innerHTML = rows.map(function (r) {
             return '<div class="room-row" data-room="' + esc(r.id) + '"><img class="av room-av" src="' + esc(r.av) + '" alt="">' +
-                '<div class="room-mid"><b>' + esc(r.name) + '</b><span class="room-pv">' + esc(r.typing ? '입력 중…' : preview(r.last)) + '</span></div>' +
+                '<div class="room-mid"><b>' + esc(r.name) + (r.status ? '<span class="room-st">' + esc(r.status) + '</span>' : '') + '</b><span class="room-pv">' + esc(r.typing ? '입력 중…' : preview(r.last)) + '</span></div>' +
                 '<div class="room-end"><span class="room-tm">' + (r.last ? listTime(r.last.at) : '') + '</span>' + (r.unread ? '<em class="badge">' + (r.unread > 99 ? '99+' : r.unread) + '</em>' : '') + '</div></div>';
         }).join('') + '<button type="button" class="room-add" id="roomAdd">＋ 새 캐릭터</button>';
         $$('#roomList [data-room]').forEach(function (el) {
@@ -1039,7 +1068,7 @@
             await Promise.all(charList.filter(function (c) { return c.id !== CUR; }).map(async function (c) {
                 var x = pathsFor(c.id), r = await Promise.all([Core.readJSON(x.config, null), Core.readJSON(x.chat, STORE0())]);
                 var cf = r[0].data || {}, ch = (r[1].data && r[1].data.chat) || [], m = charMeta[c.id] || {}, seen = seenAt('', c.id);
-                m.name = cf.ai_name || '이름 없음'; m.last = roomLast(ch);
+                m.name = cf.ai_name || '이름 없음'; m.last = roomLast(ch); m.status = ((r[1].data && r[1].data.status) || {}).text || '';
                 m.unread = ch.filter(function (z) { return z.from === 'ai' && z.at > seen; }).length;
                 if (cf.ai_photo && cf.ai_photo !== m.photo) { try { m.av = await Core.imageURL(cf.ai_photo); m.photo = cf.ai_photo; } catch (e) {} }
                 if (!cf.ai_photo) { m.av = ''; m.photo = ''; }
@@ -1056,7 +1085,7 @@
         if (!charList.some(function (c) { return c.id === id; })) return false;
         if (charBusy()) { toast('답장을 받는 중이에요. 조금 뒤에 바꿔 주세요', 2500); return false; }
         if (tab === 'settings' && dirty() && !(await confirmBox('저장하지 않은 설정이 있어요. 다른 캐릭터로 바꿀까요?', '바꾸기'))) return false;
-        charMeta[CUR] = { name: C('ai_name') || 'AI', av: cfg && cfg.ai_photo ? avURL : '', photo: cfg && cfg.ai_photo, last: roomLast(allMsgs()), unread: unreadN() };   // 떠나는 방 요약
+        charMeta[CUR] = { name: C('ai_name') || 'AI', av: cfg && cfg.ai_photo ? avURL : '', photo: cfg && cfg.ai_photo, last: roomLast(allMsgs()), unread: unreadN(), status: statusText() };   // 떠나는 방 요약
         setPaths(id); lsSet('cur_char', id);
         store = STORE0(); cfg = {}; cfgExists = false; draft = null; orig = null; hidden = {}; local = []; failed = false; readMark = ''; shown = 200; setPage = null;
         try {
@@ -1130,7 +1159,7 @@
     // 채팅방 서랍 (≡)
     $('#btnDrawer').onclick = function () {
         var dr = function (d, ic, t, sub) { return '<button data-d="' + d + '"><span class="dr-ic">' + pg(ic) + '</span><span class="dr-t">' + t + '</span>' + (sub ? '<span class="dr-v">' + sub + '</span>' : '') + '<span class="dr-chev">' + CHEV + '</span></button>'; };
-        $('#drawerCard').innerHTML = '<div class="drawer-head"><img class="av" src="' + esc(avURL) + '" alt=""><span><b>' + esc(C('ai_name') || 'AI') + '</b><small>채팅방 메뉴</small></span></div>' +
+        $('#drawerCard').innerHTML = '<div class="drawer-head"><img class="av" src="' + esc(avURL) + '" alt=""><span><b>' + esc(C('ai_name') || 'AI') + '</b><small>' + esc(statusText() || '채팅방 메뉴') + '</small></span></div>' +
             '<p class="dr-head">모아 보기</p><div class="dr-group">' + dr('favs', 'heart', '하트') + dr('photos', 'image', '사진') + '</div>' +
             '<p class="dr-head">찾기</p><div class="dr-group">' + dr('search', 'search', '대화 검색') + dr('letters', 'mail', '편지함') + '</div>' +
             '<p class="dr-head">설정</p><div class="dr-group">' + dr('chatset', 'sliders', '채팅 설정', '모델 · 기억') + dr('roomtheme', 'palette', '채팅방 테마') +
@@ -1789,6 +1818,10 @@
             '<button class="btn small" id="clearAv">기본 그림</button><input type="file" id="avIn" accept="image/*" hidden></div></div>' +
             '<div class="grid2">' + fld('ai_name', 'AI 이름', '', 'text') + fld('user_name', 'AI가 나를 부를 이름', '', 'text') + '</div><br>' +
             fld('timezone', '시간대', '이 기기의 시간대: ' + esc(deviceTZ()) + ' (같아야 해요)', 'text', { ph: 'Asia/Seoul' }) +
+            '<div class="fld"><div class="lbl">상태메시지</div><p class="desc">' + (statusText() ? '지금: <b>' + esc(statusText()) + '</b><br>' : '아직 없어요. ') +
+            (store.status && store.status.next && C('status_auto') ? '다음엔 ' + esc(statusWhen(store.status.next)) + ' 즈음 캐릭터가 알아서 바꿔요.' : '') + '</p>' +
+            '<button type="button" class="btn small" id="statusNow">지금 바꾸기</button></div>' +
+            fld('status_auto', '캐릭터가 상태메시지 알아서 바꾸기', '2~5일에 한 번쯤, 기분 · 근황 · 최근 대화에 맞춰 캐릭터가 직접 바꿔요.', 'chk') +
             (charList.length > 1 ? '<button type="button" class="btn small danger" id="charDel" style="margin-top:14px">이 캐릭터 지우기</button>' : '') + '</details>');
 
         // 2. 캐릭터
@@ -1969,6 +2002,7 @@
         setAvatar();
         bindTheme();
         if ($('#charDel')) $('#charDel').onclick = deleteChar;
+        if ($('#statusNow')) $('#statusNow').onclick = statusNow;
     }
     // 이 채팅방 테마 고르기
     function themePrev(id, label, on, sub) {
@@ -2114,7 +2148,7 @@
         var name = C('ai_name') || '캐릭터 이름을 정해 주세요', me = C('user_name');
         var html = '<div class="ios-list" id="iosList">' +
             '<button class="ios-prof" data-go="프로필"><img class="av" id="iosAv" src="' + esc(avURL || themeImg('profile.png')) + '" alt="">' +
-            '<span><b>' + esc(name) + '</b><small>' + (me ? esc(me) + '님과 대화 중' : '프로필 · 이름 · 프사') + '</small></span><span class="ios-edit">' + pg('pen') + '</span></button>' +
+            '<span><b>' + esc(name) + '</b><small>' + (statusText() ? esc(statusText()) : me ? esc(me) + '님과 대화 중' : '프로필 · 이름 · 프사') + '</small></span><span class="ios-edit">' + pg('pen') + '</span></button>' +
             // cotalk: 캐릭터 바꾸기 · 추가
             '<div class="char-strip">' + charList.map(function (c) {
                 var on = c.id === CUR, mm = on ? { name: C('ai_name') || '새 캐릭터', av: avURL } : charMeta[c.id] || {};
@@ -2491,6 +2525,8 @@
     clearBadge();
     document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') clearBadge(); });
 
+    $('#msgs').addEventListener('click', function (e) { if (e.target.closest('.row.ai img.av, .row.ai .name')) { e.stopPropagation(); showProfile(); } }, true);
+    if ($('#chat .top-mid')) $('#chat .top-mid').onclick = showProfile;
     window.addEventListener('hashchange', function () {
         var id = (/[#&]c=([a-z0-9]+)/.exec(location.hash) || [])[1];
         if (!id || !Core.token() || !Core.keyText()) return;

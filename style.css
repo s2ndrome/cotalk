@@ -890,3 +890,18 @@ input, textarea, select { font-size: 14.5px; letter-spacing: -.01em; }
 html, body, #app { overflow-x: hidden; }
 .msgs, .scroll, .rp-list, .sheet-body, .drawer-card { overflow-x: hidden; touch-action: pan-y; }
 :root[data-theme="imessage"] .msgs { overscroll-behavior-x: none; }
+
+/* ---------------------------------------------------------------- 상태메시지 · 프로필 창 */
+.room-st { font-weight: 400; font-size: 12px; color: var(--muted); margin-left: 6px; }
+.prof-card { display: flex; flex-direction: column; align-items: center; text-align: center; padding: 4px 8px 14px; }
+.prof-av { width: 96px; height: 96px; border-radius: 36px; object-fit: cover; box-shadow: 0 4px 16px rgba(0,0,0,.12); background: #fff; cursor: pointer; }
+:root[data-theme="imessage"] .prof-av { border-radius: 50%; }
+.prof-name { font-size: 19px; margin-top: 12px; color: #111827; }
+.prof-st { margin: 6px 0 0; font-size: 14px; color: #4b5563; white-space: pre-wrap; word-break: break-word; }
+.prof-at { margin-top: 4px; font-size: 11.5px; color: #9ca3af; }
+.prof-log { background: rgba(255,255,255,.75); border: 1px solid rgba(255,255,255,.9); border-radius: 16px; overflow: hidden; }
+.prof-log div { display: flex; justify-content: space-between; gap: 10px; padding: 10px 14px; font-size: 13.5px; color: #374151; }
+.prof-log div + div { border-top: 1px solid #ececf1; }
+.prof-log small { color: #9ca3af; flex: none; }
+#chat .top-mid { cursor: pointer; }
+.row.ai img.av, .row.ai .name { cursor: pointer; }
