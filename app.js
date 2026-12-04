@@ -231,7 +231,9 @@
             ['--bg', '--img-bg', '--tint-rgb'].forEach(function (k) { rs.removeProperty(k); });
             document.documentElement.classList.remove('bg-dark');
         }
-        var mc = document.querySelector('meta[name="theme-color"]'); if (mc) mc.content = kb || t[2];
+        var mc = document.querySelector('meta[name="theme-color"]'); if (mc) mc.content = kb || (t[0] === 'imessage' ? '#f9f9f9' : t[2]);
+        var inp = document.getElementById('input'); if (inp) inp.placeholder = t[0] === 'imessage' ? 'iMessage' : '메시지 입력';
+        if (typeof renderChat === 'function' && typeof tab !== 'undefined' && tab === 'chat' && store) renderChat(true);
         $$('img').forEach(function (i) { if (isDefaultAv(i.getAttribute('src'))) i.src = themeImg('profile.png'); });
         var h = $('.setup-art'); if (h) h.src = themeImg('hello.png');
         if (typeof avURL === 'string' && isDefaultAv(avURL)) avURL = themeImg('profile.png');
@@ -510,20 +512,31 @@
     }
     // 입력 중… : AI 실행 중이어도 내 메시지에 이미 답이 다 왔으면 안 보임
     function aiTyping(list) { return (running && !!lastPendingMine(list || allMsgs())) || (revealing && Object.keys(hidden).length > 0); }
+    function imLabel(at) {   // 아이메시지 시간 머리말
+        var d = at.slice(0, 10), today = stamp().slice(0, 10), y = stamp(new Date(Date.now() - 864e5)).slice(0, 10);
+        var day = d === today ? '오늘' : d === y ? '어제' : +d.slice(5, 7) + '월 ' + +d.slice(8, 10) + '일 (' + WEEK[new Date(d + 'T12:00:00').getDay()] + ')';
+        return day + ' ' + timeLabel(at);
+    }
     function renderChat(keep) {
         var box = $('#msgs'); if (!box) return;
         var list = allMsgs(), start = Math.max(0, list.length - shown), html = [];
         var retryId = failed && !running ? lastPendingMine(list) : null;
         if (start > 0) html.push('<div class="more-top">위로 올리면 이전 대화</div>');
+        var im = document.documentElement.dataset.theme === 'imessage';
         for (var i = start; i < list.length; i++) {
             var m = list[i], prev = list[i - 1], next = list[i + 1];
             var day = m.at.slice(0, 10), newDay = !prev || i === start || prev.at.slice(0, 10) !== day;
-            if (newDay) html.push('<div class="day"><span>' + dateLabel(day) + '</span></div>');
-            var first = newDay || prev.from !== m.from;
+            // 아이메시지: 날짜가 바뀌거나 1시간 넘게 끊기면 가운데에 "오늘 오전 9:25"
+            var gap = im && !newDay && prev && (new Date(m.at) - new Date(prev.at)) >= 3600e3;
+            if (newDay || gap) html.push(im ? '<div class="day im"><span>' + (i === 0 ? '<b>iMessage</b>' : '') + esc(imLabel(m.at)) + '</span></div>'
+                : '<div class="day"><span>' + dateLabel(day) + '</span></div>');
+            var first = newDay || gap || prev.from !== m.from;
             var last = !next || next.from !== m.from || next.at.slice(0, 16) !== m.at.slice(0, 16);
-            html.push(rowHTML(m, first, last, m.id === retryId));
+            var row = rowHTML(m, first, last, m.id === retryId);
+            if (!next || next.from !== m.from) row = row.replace('class="row ', 'class="row tail ');   // 묶음 마지막 = 꼬리
+            html.push(row);
         }
-        if (aiTyping(list)) html.push('<div class="row ai first typing"><img class="av" data-ai src="' + esc(avURL) + '" alt=""><div class="col"><div class="name">' + esc(C('ai_name') || 'AI') + '</div><div class="line"><div class="bub"><span class="dots"><i></i><i></i><i></i></span></div></div></div></div>');
+        if (aiTyping(list)) html.push('<div class="row ai first tail typing"><img class="av" data-ai src="' + esc(avURL) + '" alt=""><div class="col"><div class="name">' + esc(C('ai_name') || 'AI') + '</div><div class="line"><div class="bub"><span class="dots"><i></i><i></i><i></i></span></div></div></div></div>');
         var oldH = box.scrollHeight, oldTop = box.scrollTop;
         box.innerHTML = html.join('');
         if (keep) box.scrollTop = box.scrollHeight - oldH + oldTop;
