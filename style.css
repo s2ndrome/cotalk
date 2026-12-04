@@ -535,3 +535,27 @@ body.selecting .row.picked .bub, body.selecting .row.picked .pic { filter: drop-
 #setup #loginId, #setup #loginPw { font-family: inherit; }
 .login-first { margin: 12px 0 0; font-size: 12px; }
 .link-btn { display: block; margin: 0 auto 10px; border: 0; background: none; color: var(--sub); font-size: 13px; text-decoration: underline; text-underline-offset: 3px; padding: 6px 10px; }
+
+/* ---------------------------------------------------------------- 여러 캐릭터 */
+.room-add { display: block; width: 100%; margin: 10px 0 0; padding: 12px; border: 1.5px dashed var(--border); border-radius: 14px; background: rgba(255,255,255,.5);
+  color: var(--sub); font-size: 14px; font-weight: 600; }
+.char-strip { display: flex; gap: 10px; overflow-x: auto; padding: 2px 2px 12px; margin: -4px 0 8px; scrollbar-width: none; }
+.char-strip::-webkit-scrollbar { display: none; }
+.char-chip { flex: none; width: 64px; border: 0; background: none; display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 11.5px; color: var(--text2); padding: 0; }
+.char-chip img, .char-chip .plus { width: 50px; height: 50px; border-radius: 19px; object-fit: cover; background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.12); border: 2.5px solid transparent; }
+.char-chip .plus { display: grid; place-items: center; font-size: 20px; color: var(--muted); box-shadow: inset 0 0 0 1.5px var(--border); }
+.char-chip span:last-child { max-width: 64px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.char-chip.on img { border-color: var(--accent-strong); }
+.char-chip.on span:last-child { color: var(--accent-strong); font-weight: 700; }
+.char-pick { border: 1px solid var(--border); background: rgba(255,255,255,.75); color: var(--text); border-radius: 12px; padding: 3px 10px; font-size: 13px; font-weight: 600; margin-left: 8px; }
+.pick-row { display: flex; align-items: center; gap: 12px; width: 100%; border: 0; background: none; padding: 10px 4px; border-bottom: 1px solid var(--line2); text-align: left; font-size: 15px; }
+.pick-row .av { width: 42px; height: 42px; border-radius: 16px; }
+.pick-row small { margin-left: auto; color: var(--accent-strong); font-weight: 700; font-size: 12px; }
+.pick-row.on b { color: var(--accent-strong); }
+
+/* 번역 */
+.trw { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; max-width: 100%; }
+.fld > .chk { margin: 0; }
+.fld > .chk + .desc { margin: 4px 0 0 26px; }
+.tr { font-size: 12px; line-height: 1.4; color: var(--muted); margin: 3px 6px 0; white-space: pre-wrap; word-break: break-word; }
+.fld > label.chk { justify-content: flex-start; font-weight: 600; font-size: 14px; }

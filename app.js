@@ -5,7 +5,20 @@
    ========================================================================== */
 (function () {
     'use strict';
-    var CHAT = 'data/chat.json', CONFIG = 'data/config.json';
+    // 캐릭터마다 파일이 따로: main = 처음 캐릭터(data/config.json …), 그 밖 = data/chars/<id>/…  목록은 data/chars.json
+    var CHAT = 'data/chat.json', CONFIG = 'data/config.json', ARCH = 'data/archive', CHARS = 'data/chars.json', CUR = 'main';
+    var charList = [{ id: 'main' }], charMeta = {};
+    function pathsFor(id) {
+        return id === 'main' ? { chat: 'data/chat.json', config: 'data/config.json', arch: 'data/archive' }
+            : { chat: 'data/chars/' + id + '/chat.json', config: 'data/chars/' + id + '/config.json', arch: 'data/chars/' + id + '/archive' };
+    }
+    function setPaths(id) { var x = pathsFor(id); CUR = id; CHAT = x.chat; CONFIG = x.config; ARCH = x.arch; }
+    var aiBusy = 0, aiBusyUntil = 0;
+    async function aiRun(mode, inp) {
+        aiBusy++;
+        try { return await Core.runAI(mode, Object.assign({ c: CUR }, inp || {})); }
+        finally { aiBusy--; aiBusyUntil = Date.now() + 20000; }
+    }
     var STORE0 = function () { return { chat: [], letters: {}, memory: { summary: '', upto: '' } }; };
     var OOC_RE = /\*\s*OOC\s*[:：][\s\S]*?\*/gi;
     var PHOTO_RE = /^\(\s*사진\s*[:：]\s*([^()]+?)\s*\)$/;
@@ -20,7 +33,7 @@
         models: { main: [], light: [] },
         think: { chat: 'high', letter: 'high' },
         temperature: 0.95, top_p: 0.95, top_k: 0, max_tokens_chat: 4096, max_tokens_letter: 8192,
-        max_bubbles: 4, one_sentence: false, max_chat_replies_per_day: 60, max_letter_replies: 5,
+        max_bubbles: 4, one_sentence: false, translate: false, max_chat_replies_per_day: 60, max_letter_replies: 5,
         memory_every: 40, memory_chars: 600, history: 30, history_days: 3, lore_scan: 8, lore_budget: 4000,
         provider: 'vertex', vertex_location: 'global', youtube: true, youtube_minutes: 10,
         nudge: false, nudge_hours: 6, nudge_quiet: '0-8', nudge_max: 2, nudge_mode: 'gap', nudge_per_day: 3, short_style: 'some',
@@ -262,7 +275,8 @@
         $('#' + name).hidden = false;
         $('#drawer').hidden = true;
         if (name === 'chat') { renderChat(); scrollBottom(); }
-        if (name === 'rooms') renderRooms();
+        if (name === 'rooms') { renderRooms(); refreshRooms(); }
+        $$('.char-pick').forEach(function (b) { b.hidden = charList.length < 2; b.textContent = (C('ai_name') || 'AI') + ' ▾'; });
         if (name === 'rp') { renderRp(); rpBottom(); rpFirst(); }
         if (name === 'letters') renderLetters();
         if (name === 'settings') { setSec = null; renderSettings(); }
@@ -391,7 +405,15 @@
     }
 
     // ---------------------------------------------------------------- 불러오기
+    async function loadChars() {
+        var d = null; try { d = (await Core.readJSON(CHARS, null)).data; } catch (e) { if (e.code === 'badkey') throw e; }
+        charList = (d && d.list && d.list.length ? d.list : [{ id: 'main' }]).filter(function (c) { return c && c.id; });
+        var want = (/[#&]c=([a-z0-9]+)/.exec(location.hash) || [])[1] || lsGet('cur_char') || CUR;
+        if (!charList.some(function (c) { return c.id === want; })) want = charList[0].id;
+        setPaths(want);
+    }
     async function loadAll() {
+        await loadChars();
         var r = await Promise.all([Core.readJSON(CONFIG, null), Core.readJSON(CHAT, STORE0())]);
         cfg = r[0].data || {}; cfgExists = !!r[0].data;
         setStore(r[1].data);
@@ -408,14 +430,17 @@
             var r = await Core.readJSON(CHAT, STORE0()); setStore(r.data);
             var c = await Core.readJSON(CONFIG, null); if (!draft) { cfg = c.data || {}; cfgExists = !!c.data; }
             if (tab === 'chat') renderChat(); else if (tab === 'rooms') renderRooms(); else if (tab === 'rp') renderRp(); else if (tab === 'letters') renderLetters(); else if (tab === 'letterView' && openLetter) renderLetter(openLetter);
-            header(); firstMessage(); checkIncoming(store.chat.slice(-3));
+            header(); firstMessage(); checkIncoming(store.chat.slice(-3)); refreshRooms();
         } catch (e) { if (!quiet) fail(e); }
     }
     async function enter(fresh) {
         try { await loadAll(); } catch (e) { return fail(e); }
         header();
         if (fresh || !cfgExists) { show('settings'); toast('먼저 이름·캐릭터·모델을 저장해 주세요', 3000); }
+        else if (charList.length > 1 && !/[#&]c=/.test(location.hash)) { show('rooms'); firstMessage(); }
         else { show('chat'); firstMessage(); }
+        if (location.hash) history.replaceState(null, '', location.pathname + location.search);
+        refreshRooms();
     }
 
     // 첫 메시지: 대화가 비어 있으면 캐릭터의 첫 메시지를 AI 말풍선으로 넣음
@@ -504,6 +529,7 @@
                 (cm[1] === '페이스톡' ? '📹' : '📞') + '</span><span>' + (m.call_state === 'missed' || m.call_state === 'declined' ? '부재중 ' : '') + cm[1] + '<small>' + st + '</small></span></div>';
             vis = '';
         } else if (!me && PHOTO_RE.test(vis)) body += '<div class="pic photo-card"><span class="cam">📷</span><span>' + esc(PHOTO_RE.exec(vis)[1]) + '</span></div>';
+        else if (vis && !me && m.tr && C('translate')) body += '<div class="trw"><div data-t="1" class="bub txt">' + linkify(vis) + '</div><div class="tr">' + esc(m.tr) + '</div></div>';
         else if (vis) body += '<div class="bub txt">' + linkify(vis) + '</div>';
         if (m.audio) body += '<div class="bub voice" data-audio="' + esc(m.audio) + '"' + (m._url ? ' data-url="' + m._url + '"' : '') + '><span class="pl">▶</span><span class="wave"></span><span>' + dur(m.dur) + '</span></div>';
         if (!m.img && !m.audio && !vis && !m.call && !cm) body += '<span class="ooc" title="두 번 누르면 원문">OOC</span>';
@@ -512,7 +538,7 @@
             (last ? '<span>' + timeLabel(m.at) + '</span>' : '') + '</span>';
         if (retry) meta = '<button class="retry" data-retry title="다시 요청">↻</button>' + meta;
         var cls = 'row ' + (me ? 'me' : 'ai') + (first ? ' first' : '') + (picked && picked[m.id] ? ' picked' : '');
-        var parts = body.split(/(?=<div class="(?:pic|bub)|<span class="ooc)/);  // 사진 + 글이면 줄 두 개
+        var parts = body.split(/(?=<div class="(?:pic|bub|trw)|<span class="ooc)/);  // 사진 + 글이면 줄 두 개
         var lines = parts.map(function (p, i) { return '<div class="line">' + p + (i === parts.length - 1 ? meta : '') + '</div>'; }).join('');
         if (me) return '<div class="' + cls + '" data-id="' + esc(m.id) + '"><div class="col">' + lines + '</div></div>';
         return '<div class="' + cls + '" data-id="' + esc(m.id) + '">' + (first ? '<img class="av" data-ai src="' + esc(avURL) + '" alt="">' : '<span class="gap"></span>') +
@@ -735,7 +761,7 @@
         running = true; failed = false; readMark = stamp(); renderChat(); if (nearBottom()) scrollBottom();
         var old = store.updated_at, res, before = {};
         store.chat.forEach(function (m) { before[m.id] = 1; });
-        try { res = await Core.runAI('chat'); } catch (e) { res = 'error'; fail(e); }
+        try { res = await aiRun('chat'); } catch (e) { res = 'error'; fail(e); }
         var fresh = [];
         if (res === 'success') {
             try {
@@ -889,11 +915,12 @@
     document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible' && Core.token() && Core.keyText() && tab !== 'setup' && !running && !revealing) reload(true); });
 
     // ---------------------------------------------------------------- 채팅 목록 (카톡 채팅 탭)
-    function seenAt(v) { try { if (v) localStorage.setItem('seen_at', v); return localStorage.getItem('seen_at') || ''; } catch (e) { return v || ''; } }
+    function seenKey(id) { return 'seen_at' + ((id || CUR) === 'main' ? '' : ':' + (id || CUR)); }
+    function seenAt(v, id) { try { if (v) localStorage.setItem(seenKey(id), v); return localStorage.getItem(seenKey(id)) || ''; } catch (e) { return v || ''; } }
     function unreadN() { var s = seenAt(); return allMsgs().filter(function (m) { return m.from === 'ai' && m.at > s; }).length; }
     function markSeen() { var l = allMsgs().filter(function (m) { return m.from === 'ai'; }).pop(); if (l && l.at > seenAt()) seenAt(l.at); badge(); }
     function badge() {
-        var n = tab === 'chat' ? 0 : unreadN(), b = $('#tabBadge');
+        var n = (tab === 'chat' ? 0 : unreadN()) + charList.reduce(function (a, c) { return a + (c.id !== CUR && charMeta[c.id] ? charMeta[c.id].unread || 0 : 0); }, 0), b = $('#tabBadge');
         b.hidden = !n; b.textContent = n > 99 ? '99+' : n;
     }
     function listTime(at) {
@@ -913,16 +940,120 @@
         if (PHOTO_RE.test(v)) return '사진';
         return v || 'OOC';
     }
+    function roomLast(chat) { var l = (chat || []).filter(function (m) { return m.img || !oocOnly(m.text); }); return l[l.length - 1]; }
     function renderRooms() {
-        var list = allMsgs().filter(function (m) { return m.img || !oocOnly(m.text); }), last = list[list.length - 1], n = unreadN();
-        $('#roomList').innerHTML = '<div class="room-row" id="openRoom"><img class="av room-av" src="' + esc(avURL || themeImg('profile.png')) + '" alt="">' +
-            '<div class="room-mid"><b>' + esc(C('ai_name') || 'AI') + '</b><span class="room-pv">' + esc(aiTyping() ? '입력 중…' : preview(last)) + '</span></div>' +
-            '<div class="room-end"><span class="room-tm">' + (last ? listTime(last.at) : '') + '</span>' + (n ? '<em class="badge">' + (n > 99 ? '99+' : n) + '</em>' : '') + '</div></div>';
-        $('#openRoom').onclick = function () { show('chat'); };
+        var cur = { id: CUR, name: C('ai_name') || 'AI', av: avURL || themeImg('profile.png'), last: roomLast(allMsgs()), unread: unreadN(), typing: aiTyping() };
+        var rows = charList.map(function (c) {
+            if (c.id === CUR) return cur;
+            var m = charMeta[c.id] || {};
+            return { id: c.id, name: m.name || '불러오는 중…', av: m.av || themeImg('profile.png'), last: m.last, unread: m.unread || 0 };
+        }).sort(function (a, b) { return ((b.last && b.last.at) || '').localeCompare((a.last && a.last.at) || ''); });
+        $('#roomList').innerHTML = rows.map(function (r) {
+            return '<div class="room-row" data-room="' + esc(r.id) + '"><img class="av room-av" src="' + esc(r.av) + '" alt="">' +
+                '<div class="room-mid"><b>' + esc(r.name) + '</b><span class="room-pv">' + esc(r.typing ? '입력 중…' : preview(r.last)) + '</span></div>' +
+                '<div class="room-end"><span class="room-tm">' + (r.last ? listTime(r.last.at) : '') + '</span>' + (r.unread ? '<em class="badge">' + (r.unread > 99 ? '99+' : r.unread) + '</em>' : '') + '</div></div>';
+        }).join('') + '<button type="button" class="room-add" id="roomAdd">＋ 새 캐릭터</button>';
+        $$('#roomList [data-room]').forEach(function (el) {
+            el.onclick = function () { switchChar(el.dataset.room).then(function (ok) { if (ok) show('chat'); }); };
+        });
+        $('#roomAdd').onclick = newChar;
         badge();
+    }
+    // 다른 캐릭터들의 이름 · 프사 · 마지막 말 · 안 읽은 수
+    var roomsBusy = false;
+    async function refreshRooms() {
+        if (roomsBusy || charList.length < 2) return;
+        roomsBusy = true;
+        try {
+            await Promise.all(charList.filter(function (c) { return c.id !== CUR; }).map(async function (c) {
+                var x = pathsFor(c.id), r = await Promise.all([Core.readJSON(x.config, null), Core.readJSON(x.chat, STORE0())]);
+                var cf = r[0].data || {}, ch = (r[1].data && r[1].data.chat) || [], m = charMeta[c.id] || {}, seen = seenAt('', c.id);
+                m.name = cf.ai_name || '이름 없음'; m.last = roomLast(ch);
+                m.unread = ch.filter(function (z) { return z.from === 'ai' && z.at > seen; }).length;
+                if (cf.ai_photo && cf.ai_photo !== m.photo) { try { m.av = await Core.imageURL(cf.ai_photo); m.photo = cf.ai_photo; } catch (e) {} }
+                if (!cf.ai_photo) { m.av = ''; m.photo = ''; }
+                charMeta[c.id] = m;
+            }));
+        } catch (e) {}
+        roomsBusy = false;
+        if (tab === 'rooms') renderRooms(); else badge();
+    }
+    // 캐릭터 바꾸기 (답장을 받는 중엔 기다림: 경로가 바뀌면 엉뚱한 방에 저장될 수 있어서)
+    function charBusy() { return running || revealing || saving > 0 || needReply || aiBusy > 0 || Date.now() < aiBusyUntil || letterBusy || !!(typeof call !== 'undefined' && call); }
+    async function switchChar(id) {
+        if (id === CUR) return true;
+        if (!charList.some(function (c) { return c.id === id; })) return false;
+        if (charBusy()) { toast('답장을 받는 중이에요. 조금 뒤에 바꿔 주세요', 2500); return false; }
+        if (tab === 'settings' && dirty() && !(await confirmBox('저장하지 않은 설정이 있어요. 다른 캐릭터로 바꿀까요?', '바꾸기'))) return false;
+        charMeta[CUR] = { name: C('ai_name') || 'AI', av: cfg && cfg.ai_photo ? avURL : '', photo: cfg && cfg.ai_photo, last: roomLast(allMsgs()), unread: unreadN() };   // 떠나는 방 요약
+        setPaths(id); lsSet('cur_char', id);
+        store = STORE0(); cfg = {}; cfgExists = false; draft = null; orig = null; hidden = {}; local = []; failed = false; readMark = ''; shown = 200; setSec = null;
+        try {
+            var r = await Promise.all([Core.readJSON(CONFIG, null), Core.readJSON(CHAT, STORE0())]);
+            cfg = r[0].data || {}; cfgExists = !!r[0].data; setStore(r[1].data);
+        } catch (e) { fail(e); }
+        await header(); firstMessage(); refreshRooms();
+        return true;
+    }
+    // 캐릭터 고르기 시트 (행동 · 편지 · 설정에서)
+    function pickChar() {
+        var b = sheet('캐릭터', charList.map(function (c) {
+            var on = c.id === CUR, m = on ? { name: C('ai_name') || 'AI', av: avURL } : charMeta[c.id] || {};
+            return '<button type="button" class="pick-row' + (on ? ' on' : '') + '" data-pick="' + esc(c.id) + '"><img class="av" src="' + esc(m.av || themeImg('profile.png')) + '" alt=""><b>' + esc(m.name || '…') + '</b>' + (on ? '<small>지금</small>' : '') + '</button>';
+        }).join('') + '<button type="button" class="pick-row add" data-pick="+"><span class="av letter">＋</span><b>새 캐릭터</b></button>');
+        $$('[data-pick]', b).forEach(function (el) {
+            el.onclick = function () {
+                $('#sheet').hidden = true;
+                if (el.dataset.pick === '+') return newChar();
+                var t = tab; switchChar(el.dataset.pick).then(function (ok) { if (ok) show(t === 'letterView' ? 'letters' : t); });
+            };
+        });
+    }
+    // 새 캐릭터: 지금 캐릭터의 AI 설정 · 페르소나는 가져오고 캐릭터 내용은 비움
+    var CHAR_ONLY = ['ai_name', 'ai_photo', 'prompt.character', 'prompt.scenario', 'prompt.first', 'prompt.examples', 'lorebook', 'regex', 'rp.first', 'rp.user_note',
+                     'eleven_agent', 'eleven_voice', 'call_note', 'call_first_out', 'call_first_in'];
+    async function newChar() {
+        if (charBusy()) return toast('답장을 받는 중이에요. 조금 뒤에 해 주세요', 2500);
+        var v = await modal('<p><b>새 캐릭터</b></p><p class="desc">대화 · 기억 · 편지 · 행동은 캐릭터마다 따로예요.</p>' +
+            '<label class="desc">캐릭터 이름</label><input id="ncName" autocomplete="off" style="width:100%;border:1.5px solid var(--border);border-radius:10px;padding:9px 10px;margin:4px 0 10px;font-size:16px">' +
+            '<label class="chk"><input type="checkbox" id="ncCopy" checked> 지금 캐릭터의 모델 · AI 옵션 · 내 정보(페르소나) 가져오기</label>',
+            [{ label: '취소', value: null }, { label: '만들기', cls: 'primary', value: function () { return { name: $('#ncName').value.trim(), copy: $('#ncCopy').checked }; } }]);
+        if (!v) return;
+        if (!v.name) { toast('이름을 넣어 주세요'); return newChar(); }
+        var base = v.copy ? clone(cfg || {}) : {};
+        CHAR_ONLY.forEach(function (k) { var ks = k.split('.'), o = base; for (var i = 0; i < ks.length - 1; i++) { o = o && o[ks[i]]; } if (o) delete o[ks[ks.length - 1]]; });
+        base.ai_name = v.name;
+        var id = 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+        toast('만드는 중…', 3000);
+        try {
+            await Core.modifyJSON(pathsFor(id).config, {}, function (d) { Object.keys(base).forEach(function (k) { d[k] = base[k]; }); }, '캐릭터');
+            var d = await Core.modifyJSON(CHARS, { list: [] }, function (d) {
+                d.list = d.list && d.list.length ? d.list : charList.slice();
+                if (!d.list.some(function (c) { return c.id === id; })) d.list.push({ id: id });
+            }, '캐릭터');
+            charList = d.list;
+        } catch (e) { return fail(e); }
+        if (await switchChar(id)) { show('settings'); openSec('캐릭터'); toast(v.name + '을(를) 만들었어요. 캐릭터 설명을 채우고 저장해 주세요', 3500); }
+    }
+    async function deleteChar() {
+        if (charList.length < 2) return toast('캐릭터가 하나뿐이라 지울 수 없어요');
+        if (charBusy()) return toast('답장을 받는 중이에요. 조금 뒤에 해 주세요', 2500);
+        var name = C('ai_name') || 'AI', id = CUR;
+        if (!(await confirmBox('"' + name + '"을(를) 목록에서 지울까요?\n대화 · 기억 · 편지도 함께 안 보이게 돼요.', '지우기', true))) return;
+        try {
+            var d = await Core.modifyJSON(CHARS, { list: [] }, function (d) {
+                d.list = (d.list && d.list.length ? d.list : charList.slice()).filter(function (c) { return c.id !== id; });
+            }, '캐릭터');
+            charList = d.list;
+            if (id !== 'main') { var x = pathsFor(id); try { await Core.deleteFile(x.chat); } catch (e) {} try { await Core.deleteFile(x.config); } catch (e) {} }
+        } catch (e) { return fail(e); }
+        delete charMeta[id]; draft = null;
+        await switchChar(charList[0].id); show('rooms'); toast('"' + name + '"을(를) 지웠어요');
     }
     $('#roomBack').onclick = function () { if (selecting) endSelect(); show('rooms'); };
     $('#roomsReload').onclick = function () { reload(); toast('새로 고침'); };
+    $('#roomsNew').onclick = function () { newChar(); };
+    $$('.char-pick').forEach(function (b) { b.onclick = pickChar; });
 
     // 채팅방 서랍 (≡)
     $('#btnDrawer').onclick = function () {
@@ -1015,7 +1146,7 @@
         var old = store.updated_at, before = {}, res, fresh = [];
         (store.rp || []).forEach(function (x) { before[x.id] = 1; });
         for (var tries = 0; tries < 2; tries++) {      // 실패(한도 등)면 40초 뒤 한 번 더
-            try { res = await Core.runAI('rp', { action: action }); } catch (e) { res = 'error'; fail(e); break; }
+            try { res = await aiRun('rp', { action: action }); } catch (e) { res = 'error'; fail(e); break; }
             if (res === 'success') {
                 try { setStore(await Core.reloadUntilChanged(CHAT, STORE0(), old)); } catch (e) {}
                 fresh = (store.rp || []).filter(function (x) { return x.from === 'ai' && !before[x.id]; });
@@ -1133,6 +1264,7 @@
                 '<input type="number" id="csLenMax" value="' + cv('rp.len_max', 1200) + '" step="50"> <span class="desc">(단위: 글자)</span></div></div>'
                 : row('단답 · 끊어 보내기', { off: '끄기', some: '가끔', often: '자주' }[cv('short_style', 'some')] || '가끔', '', '<select id="csShort" class="cs-select"><option value="off">끄기</option><option value="some">가끔</option><option value="often">자주</option></select>', 'csShortV') +
                   row('말풍선 최대 개수', cv('max_bubbles', 4), '상한일 뿐 매번 이만큼 오진 않아요.', range('csBub', 1, 8, 1, cv('max_bubbles', 4)), 'csBubV')) +
+            (rp ? '' : '<div class="cs-row"><div class="cs-head"><b>영어 번역 보이기</b><input type="checkbox" id="csTr"' + (cv('translate', false) ? ' checked' : '') + '></div><p class="desc">영어로 말하는 캐릭터면 말풍선 밑에 한국어 번역 (다음 답장부터)</p></div>') +
             '<div class="cs-row"><div class="cs-head"><b>웹 검색</b><input type="checkbox" id="csWeb"' + (cv(rp ? 'rp.web' : 'web_search', false) ? ' checked' : '') + '></div><p class="desc">최신 정보를 검색해서 답에 반영 (Gemini만)</p></div>' +
             '<h4 class="cs-sub">단기 기억 설정</h4>' +
             row('최근 대화 기억', cv(rp ? 'rp.history' : 'history', rp ? 20 : 30) + (rp ? '턴' : '개'), '답할 때 최근 대화 원문을 요약 없이 얼마나 볼지', range('csHist', 4, rp ? 60 : 100, 1, cv(rp ? 'rp.history' : 'history', rp ? 20 : 30)), 'csHistV') +
@@ -1148,6 +1280,7 @@
             else { light = pickModel(light, v); csSet('models.light', light); }
         };
         on('csTok', function (el) { var i = +el.value; $('#csTokV', b).textContent = i === TOK.length - 1 ? '제한 없음' : TOK[i].toLocaleString(); csSet(tk, TOK[i]); });
+        if ($('#csTr', b)) $('#csTr', b).onchange = function () { csSet('translate', this.checked); if (tab === 'chat') renderChat(true); };
         on('csThink', function (el) { $('#csThinkV', b).textContent = THINK_KO[+el.value]; csSet(thk, THINKS[+el.value]); });
         if (rp) {
             $('#csLenOn', b).onchange = function () { csSet('rp.len_on', this.checked); };
@@ -1259,7 +1392,7 @@
         try { setStore(await Core.modifyJSON(CHAT, STORE0(), fn, '통화')); } catch (e) {}
     }
     async function getToken(kind) {   // Actions가 1회용 임시 키(또는 ElevenLabs 연결 주소)를 만들어 data/call.json 에 암호화해 둠
-        var since = stamp(), old = store.updated_at, res = await Core.runAI('call', { action: kind || 'voice' });
+        var since = stamp(), old = store.updated_at, res = await aiRun('call', { action: kind || 'voice' });
         if (res !== 'success') throw new Error('통화 연결 준비 실패 (GitHub Actions 기록 확인)');
         for (var i = 0; i < 8; i++) {
             var t = (await Core.readJSON('data/call.json', null)).data;
@@ -1473,7 +1606,7 @@
         if (letterBusy || !cfgReady()) return;
         letterBusy = true; if (tab === 'letters') renderLetters(); if (tab === 'letterView') renderLetter(day);
         var old = store.updated_at, res;
-        try { res = await Core.runAI('letter', Object.assign({ date: day }, force ? { force: 'true' } : {})); } catch (e) { res = 'error'; fail(e); }
+        try { res = await aiRun('letter', Object.assign({ date: day }, force ? { force: 'true' } : {})); } catch (e) { res = 'error'; fail(e); }
         if (res === 'success') { try { setStore(await Core.reloadUntilChanged(CHAT, STORE0(), old)); } catch (e) {} if (store.updated_at === old) res = 'empty'; }
         if (res !== 'success' && res !== 'error') toast('편지를 못 받았어요. 잠시 뒤 다시 눌러 주세요', 3500);
         letterBusy = false;
@@ -1509,7 +1642,7 @@
         } catch (e) { replyBusy = false; return fail(e); }
         renderLetter(day);
         var old = store.updated_at, res;
-        try { res = await Core.runAI('reply', { date: day }); } catch (e) { res = 'error'; fail(e); }
+        try { res = await aiRun('reply', { date: day }); } catch (e) { res = 'error'; fail(e); }
         if (res === 'success') { try { setStore(await Core.reloadUntilChanged(CHAT, STORE0(), old)); } catch (e) {} if (store.updated_at === old) res = 'empty'; }
         if (res !== 'success' && res !== 'error') toast('답글을 못 받았어요. 잠시 뒤 다시 보내 주세요', 3500);
         replyBusy = false;
@@ -1557,7 +1690,7 @@
         } else if (kind === 'sel') {
             inner = '<select id="' + id + '" data-k="' + k + '" data-kind="sel">' + opt.options.map(function (o) { return '<option value="' + o[0] + '"' + (String(v) === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select>';
         } else if (kind === 'chk') {
-            return '<label class="chk fld"><input type="checkbox" id="' + id + '" data-k="' + k + '" data-kind="chk"' + (v ? ' checked' : '') + '> ' + esc(label) + '</label>';
+            return '<div class="fld"><label class="chk"><input type="checkbox" id="' + id + '" data-k="' + k + '" data-kind="chk"' + (v ? ' checked' : '') + '> ' + esc(label) + '</label>' + (desc ? '<p class="desc">' + desc + '</p>' : '') + '</div>';
         } else {
             inner = '<input type="text" id="' + id + '" data-k="' + k + '" data-kind="text" value="' + esc(v) + '" placeholder="' + esc(opt.ph || '') + '">';
         }
@@ -1580,7 +1713,8 @@
             '<div class="row-prof"><img class="av" id="setAv" src="' + themeImg('profile.png') + '" alt=""><div class="btns"><button class="btn small" id="pickAv">프사 바꾸기</button>' +
             '<button class="btn small" id="clearAv">기본 그림</button><input type="file" id="avIn" accept="image/*" hidden></div></div>' +
             '<div class="grid2">' + fld('ai_name', 'AI 이름', '', 'text') + fld('user_name', 'AI가 나를 부를 이름', '', 'text') + '</div><br>' +
-            fld('timezone', '시간대', '이 기기의 시간대: ' + esc(deviceTZ()) + ' (같아야 해요)', 'text', { ph: 'Asia/Seoul' }) + '</details>');
+            fld('timezone', '시간대', '이 기기의 시간대: ' + esc(deviceTZ()) + ' (같아야 해요)', 'text', { ph: 'Asia/Seoul' }) +
+            (charList.length > 1 ? '<button type="button" class="btn small danger" id="charDel" style="margin-top:14px">이 캐릭터 지우기</button>' : '') + '</details>');
 
         // 2. 캐릭터
         h.push('<details class="card" open><summary>캐릭터<span class="sum-sub">설명 · 세계관 · 첫 메시지 · 예시</span></summary>' +
@@ -1589,7 +1723,8 @@
             fld('prompt.character', '캐릭터 설명', '성격·관계·말투·외모·배경 등. 캐릭터 프롬프트를 통째로 붙여 넣어도 돼요.', 'area', { big: true }) +
             fld('prompt.scenario', '상황 · 세계관', '둘이 어떤 상황·세계에 있는지 (선택)', 'area') +
             fld('prompt.first', '첫 메시지', '대화가 비어 있을 때 {ai}이(가) 먼저 보내는 말. 줄마다 말풍선 하나.', 'area') +
-            fld('prompt.examples', '말투 예시', '예시 대화 (선택)', 'area') + '</details>');
+            fld('prompt.examples', '말투 예시', '예시 대화 (선택)', 'area') +
+            fld('translate', '영어로 말하면 한국어 번역 보이기', '켜면 다음 답장부터 영어(외국어) 말풍선 밑에 작은 회색 글씨로 번역이 나와요. 번역에 AI를 한 번 더 써요.', 'chk') + '</details>');
 
         // 3. 페르소나
         h.push('<details class="card"><summary>페르소나<span class="sum-sub">나에 대해</span></summary>' +
@@ -1776,6 +1911,7 @@
         buildSetMenu();
         setAvatar();
         bindTheme();
+        if ($('#charDel')) $('#charDel').onclick = deleteChar;
     }
     function bindTheme() {
         var card = $('#themeCard'); if (!card) return;
@@ -1877,6 +2013,10 @@
         var m = ['<div class="set-menu">',
             '<button type="button" class="set-hero" data-sec="프로필"><img class="av" id="setHeroAv" src="' + themeImg('profile.png') + '" alt="">' +
             '<span class="set-hero-txt"><b>' + esc(name || '캐릭터 이름을 정해 주세요') + '</b><small>' + (me ? esc(me) + '님과 대화 중' : '프로필 편집') + '</small></span><span class="set-go">›</span></button>'];
+        m.push('<div class="char-strip">' + charList.map(function (c) {
+            var on = c.id === CUR, mm = on ? { name: C('ai_name') || '새 캐릭터', av: avURL } : charMeta[c.id] || {};
+            return '<button type="button" class="char-chip' + (on ? ' on' : '') + '" data-char="' + esc(c.id) + '"><img src="' + esc(mm.av || themeImg('profile.png')) + '" alt=""><span>' + esc(mm.name || '…') + '</span></button>';
+        }).join('') + '<button type="button" class="char-chip add" id="charAdd"><span class="plus">＋</span><span>추가</span></button></div>');
         if (!cfgExists) m.push('<div class="set-first"><b>처음이시죠?</b> <span class="req">필수</span> 표시된 3가지를 채우고 아래 <b>저장</b>을 누르면 대화를 시작할 수 있어요.<br><small>모델 이름은 <b>AI 옵션</b>에 넣어요.</small></div>');
         SET_MENU.forEach(function (g) {
             var rows = g[1].filter(function (it) { return cards[it[0]]; });
@@ -1897,6 +2037,8 @@
         body.insertAdjacentHTML('afterbegin', m.join(''));
         $('#logoutBtn').onclick = logout;
         $$('#setBody [data-sec]').forEach(function (b) { b.onclick = function () { openSec(b.dataset.sec); }; });
+        $$('#setBody [data-char]').forEach(function (b) { b.onclick = function () { switchChar(b.dataset.char).then(function (ok) { if (ok) renderSettings(); }); }; });
+        $('#charAdd').onclick = newChar;
         openSec(setSec && cards[setSec] ? setSec : null, true);
         markDirtySecs();
     }
@@ -2036,7 +2178,7 @@
             if (!cfgReady()) return;
             var b = this; b.disabled = true; b.textContent = '정리하는 중…';
             var old = store.updated_at, res;
-            try { res = await Core.runAI('memory'); } catch (e) { res = 'error'; fail(e); }
+            try { res = await aiRun('memory'); } catch (e) { res = 'error'; fail(e); }
             if (res === 'success') { try { setStore(await Core.reloadUntilChanged(CHAT, STORE0(), old)); } catch (e) {} if (store.updated_at === old) res = 'empty'; }
             if (res === 'success') toast('기억을 다시 정리했어요');
             else if (res !== 'error') toast('정리하지 못했어요. 잠시 뒤 다시 눌러 주세요', 3000);
@@ -2060,7 +2202,7 @@
             if (!this.open) return;
             var box = $('#archList');
             try {
-                var files = await Core.api('/contents/data/archive?t=' + Date.now());
+                var files = await Core.api('/contents/' + ARCH + '?t=' + Date.now());
                 var months = (files || []).map(function (f) { return (/^chat-(\d{4}-\d{2})\.json$/.exec(f.name) || [])[1]; }).filter(Boolean).sort().reverse();
                 box.innerHTML = months.map(function (m) { return '<button class="btn small" data-month="' + m + '" style="margin:0 6px 6px 0">' + m.replace('-', '년 ') + '월</button>'; }).join('') || '아직 없어요.';
                 box.className = '';
@@ -2090,7 +2232,7 @@
         $('#pushOff').onclick = function () { pushOff(); };
         $('#pushTest').onclick = async function () {
             var b = this; b.disabled = true; toast('보내는 중… (30초쯤)');
-            try { var r = await Core.runAI('ping'); if (r !== 'success') toast('실패했어요. Actions 기록을 확인해 주세요', 3000); } catch (e) { fail(e); }
+            try { var r = await aiRun('ping'); if (r !== 'success') toast('실패했어요. Actions 기록을 확인해 주세요', 3000); } catch (e) { fail(e); }
             b.disabled = false;
         };
         $('#pushPreview').onchange = function (e) { e.stopPropagation(); pushPrev(this.checked ? '1' : '0'); if (pushReady()) pushOn(true); };
@@ -2108,7 +2250,7 @@
     async function openArchive(month) {
         var b = sheet(month.replace('-', '년 ') + '월 대화', '<p class="muted">여는 중…</p>');
         try {
-            var d = (await Core.readJSON('data/archive/chat-' + month + '.json', { chat: [] })).data;
+            var d = (await Core.readJSON(ARCH + '/chat-' + month + '.json', { chat: [] })).data;
             b.innerHTML = (d.chat || []).map(function (m) { return hitHTML(m).replace(/ data-jump="[^"]*"/, ''); }).join('') || '<p class="muted">비어 있어요.</p>';
         } catch (e) { b.innerHTML = '<p class="muted">' + esc(errMsg(e)) + '</p>'; }
     }
@@ -2245,6 +2387,13 @@
     }
     clearBadge();
     document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') clearBadge(); });
+
+    window.addEventListener('hashchange', function () {
+        var id = (/[#&]c=([a-z0-9]+)/.exec(location.hash) || [])[1];
+        if (!id || !Core.token() || !Core.keyText()) return;
+        history.replaceState(null, '', location.pathname + location.search);
+        switchChar(id).then(function (ok) { if (ok) show('chat'); });
+    });
 
     // ---------------------------------------------------------------- 시작
     if (!Core.token() || !Core.keyText()) startSetup(); else enter();

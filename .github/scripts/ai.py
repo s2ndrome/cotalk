@@ -29,6 +29,28 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 STORE = 'data/chat.json'
 CONFIG = 'data/config.json'
 ARCHIVE = 'data/archive/'
+CHARS = 'data/chars.json'
+CHAR = 'main'
+
+
+def use_char(cid):
+    """이번 실행이 다룰 캐릭터의 파일들로 바꿈"""
+    global STORE, CONFIG, ARCHIVE, CHAR
+    cid = str(cid or 'main').strip().lower()
+    if cid != 'main' and not re.fullmatch(r'[a-z0-9]{2,40}', cid):
+        cid = 'main'
+    CHAR = cid
+    if cid == 'main':
+        STORE, CONFIG, ARCHIVE = 'data/chat.json', 'data/config.json', 'data/archive/'
+    else:
+        b = f'data/chars/{cid}/'
+        STORE, CONFIG, ARCHIVE = b + 'chat.json', b + 'config.json', b + 'archive/'
+
+
+def char_ids():
+    d = load(CHARS, None) or {}
+    ids = [str(x.get('id')) for x in (d.get('list') or []) if isinstance(x, dict) and x.get('id')]
+    return ids or ['main']
 KEEP_DAYS = 90
 TXT = 'ENC1.'
 
@@ -782,6 +804,31 @@ def unread_block(cfg, pending):
                      f"- 마지막 것만 보지 말고 전부 읽은 다음 답해. 각각에 대한 반응이 빠지지 않게 하되, 번호 매겨 하나씩 대답하지 말고 사람처럼 자연스럽게 한꺼번에.\n\n"))
 
 
+def add_translation(cfg, rows):
+    """외국어 말풍선에 한국어 번역(r['tr'])을 붙임. 실패해도 답장은 그대로 (번역만 빠짐)"""
+    if not cfg.get('translate'):
+        return rows
+    todo = [r for r in rows if r.get('text') and not PHOTO.fullmatch(r['text']) and not CALL.fullmatch(r['text'])
+            and len(re.findall(r'[A-Za-z]', r['text'])) > len(re.findall(r'[가-힣]', r['text']))]
+    if not todo:
+        return rows
+    src = json.dumps([r['text'] for r in todo], ensure_ascii=False)
+    prompt = ("아래 JSON 배열의 메시지들을 각각 자연스러운 한국어 구어체로 번역해. 채팅 말투와 감정, 반말/존댓말 느낌을 살려.\n"
+              "*별표* 같은 표시는 그대로 두고, 이모티콘도 그대로.\n"
+              f"입력과 같은 개수의 JSON 문자열 배열만 출력해. 다른 말은 쓰지 마.\n\n{src}")
+    try:
+        out, _ = gemini(models(cfg, 'light'), '너는 번역가야.', prompt, max_tokens=2048, temperature=0.3, think_level='off')
+        m = re.search(r'\[[\s\S]*\]', out or '')
+        arr = json.loads(m.group(0)) if m else []
+        if isinstance(arr, list) and len(arr) == len(todo):
+            for r, t in zip(todo, arr):
+                if isinstance(t, str) and t.strip() and t.strip() != r['text'].strip():
+                    r['tr'] = t.strip()
+    except (Exception, SystemExit) as e:          # 모델 문제 등으로 멈춰도 답장은 그대로
+        print(f'[번역 실패] {type(e).__name__}')
+    return rows
+
+
 def make_chat(store, cfg):
     upto = store.get('answered_upto') or ''
     pending = [r for r in store['view'] if r['from'] == 'me' and r['at'] > upto]
@@ -841,7 +888,7 @@ def make_chat(store, cfg):
     text, model = talk(once)
     text = regex(cfg, text)
     at = stamp()
-    patch = {'chat': [{'id': new_id('a'), 'from': 'ai', 'text': b, 'at': at, 'model': model} for b in bubbles(cfg, text)],
+    patch = {'chat': add_translation(cfg, [{'id': new_id('a'), 'from': 'ai', 'text': b, 'at': at, 'model': model} for b in bubbles(cfg, text)]),
              'answered_upto': max(r['at'] for r in pending)}
     mem = make_memory(store, cfg, extra_chat=patch['chat'])
     if mem:
@@ -1052,8 +1099,8 @@ def make_nudge(store, cfg, decided=False):
     sp = system_prompt(cfg, scan_text(store, cfg))
     text, model = talk(lambda more: gemini(models(cfg, 'light'), sp, prompt + more, think_level=think(cfg, 'chat'), **gen(cfg, 'chat')))
     at = stamp()
-    return {'chat': [{'id': new_id('a'), 'from': 'ai', 'text': b, 'at': at, 'model': model, 'nudge': True}
-                     for b in bubbles(cfg, regex(cfg, text))]}
+    return {'chat': add_translation(cfg, [{'id': new_id('a'), 'from': 'ai', 'text': b, 'at': at, 'model': model, 'nudge': True}
+                                          for b in bubbles(cfg, regex(cfg, text))])}
 
 
 # ---------------------------------------------------------------- 알림 (웹 푸시: 저장이 끝난 뒤 등록된 기기로)
@@ -1090,6 +1137,7 @@ def notify(patch):
         serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption())
     vapid = Vapid.from_pem(pem)
     owner = (os.environ.get('GITHUB_REPOSITORY') or '').split('/')[0]
+    items = [(b, CHAR + '-' + t) for b, t in items]
     claims = {'sub': f'https://{owner}.github.io' if owner else 'https://github.com'}
     dead = set()
     for i, (body, tag) in enumerate(items):       # 말풍선 순서대로
@@ -1099,7 +1147,7 @@ def notify(patch):
             if k in dead:
                 continue
             msg = body if sub.get('preview', True) else '새 메시지가 왔어요'
-            payload = json.dumps({'title': C(cfg, 'ai_name'), 'body': clip(msg, 180), 'tag': tag, 'url': './', 'badge': i + 1}, ensure_ascii=False)
+            payload = json.dumps({'title': C(cfg, 'ai_name'), 'body': clip(msg, 180), 'tag': tag, 'url': './#c=' + CHAR, 'badge': i + 1}, ensure_ascii=False)
             try:
                 webpush({'endpoint': sub['endpoint'], 'keys': sub['keys']}, payload, vapid_private_key=vapid,
                         vapid_claims=dict(claims), ttl=86400, timeout=20)
@@ -1326,6 +1374,30 @@ def apply(store, patch):
     return store
 
 
+def tick_all(out):
+    """먼저 연락하기 확인: 캐릭터마다 보고, 보낼 캐릭터가 있으면 하나 고름 (한 번에 하나)"""
+    global TZ
+    go = []
+    for cid in char_ids():
+        use_char(cid)
+        cfg = load(CONFIG, None) or {}
+        if not cfg:
+            continue
+        try:
+            TZ = ZoneInfo(C(cfg, 'timezone'))
+        except Exception:
+            pass
+        try:
+            if should_nudge(load_store(), cfg):
+                go.append(cid)
+        except Exception as e:
+            print(f'[확인 실패] {type(e).__name__}')
+    pick = random.choice(go) if go else ''
+    if out:
+        with open(out, 'a', encoding='utf-8') as f:
+            f.write(f"go={'1' if pick else '0'}\nchar={pick}\n")
+
+
 def main():
     global TZ
     ap = argparse.ArgumentParser()
@@ -1338,8 +1410,10 @@ def main():
     a = ap.parse_args()
     decided = False
     if a.mode == 'run' and not (os.environ.get('Q') or '').strip():
-        a.mode = 'nudge'            # tick 이 보내기로 정했거나(K=nudge), 요청 없는 실행 → 먼저 연락
-        decided = os.environ.get('K') == 'nudge'
+        a.mode = 'nudge'            # tick 이 보내기로 정했거나(K=nudge:<캐릭터>), 요청 없는 실행 → 먼저 연락
+        k = os.environ.get('K') or ''
+        decided = k.split(':')[0] == 'nudge'
+        use_char(k.split(':', 1)[1] if ':' in k else 'main')
     if a.mode == 'run':             # 사이트가 보낸 요청 (암호화돼 있어서 기록엔 무슨 요청인지 안 보임)
         try:
             q = json.loads(unseal(os.environ.get('Q') or ''))
@@ -1349,6 +1423,19 @@ def main():
         a.action = str(q.get('action') or 'reply')
         a.date = str(q.get('date') or '')
         a.force = str(q.get('force')).lower() == 'true'
+        use_char(q.get('c'))
+    patch_in = None
+    if a.mode in ('apply', 'notify'):
+        try:
+            with open(a.patch, encoding='utf-8') as f:
+                patch_in = json.load(f)
+        except (OSError, TypeError):
+            log('덧붙일 결과가 없어요.')
+            return
+        use_char(patch_in.get('char'))
+    if a.mode == 'tick':
+        tick_all(a.out)
+        return
     cfg = load(CONFIG, None) or {}
     try:
         TZ = ZoneInfo(C(cfg, 'timezone'))
@@ -1360,12 +1447,7 @@ def main():
     VERTEX['first'] = C(cfg, 'provider') != 'studio'
     VERTEX['location'] = str(C(cfg, 'vertex_location')).strip()
     if a.mode in ('apply', 'notify'):
-        try:
-            with open(a.patch, encoding='utf-8') as f:
-                patch = json.load(f)
-        except (OSError, TypeError):
-            log('덧붙일 결과가 없어요.')
-            return
+        patch = patch_in
         if a.mode == 'notify':
             notify(patch)
             return
@@ -1385,12 +1467,6 @@ def main():
         patch = make_reply(store, cfg, a.date or letter_day())
     elif a.mode == 'nudge':
         patch = make_nudge(store, cfg, decided)
-    elif a.mode == 'tick':
-        go = should_nudge(store, cfg)
-        if a.out:
-            with open(a.out, 'a', encoding='utf-8') as f:
-                f.write(f"go={'1' if go else '0'}\n")
-        return
     elif a.mode == 'ping':
         patch = {'ping': True}
     elif a.mode == 'rp':
@@ -1400,6 +1476,7 @@ def main():
     else:
         patch = make_memory(store, cfg, force=True)
     if patch and a.out:
+        patch['char'] = CHAR
         write_plain(a.out, patch)
         log('만들었어요.')
 

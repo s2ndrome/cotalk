@@ -98,7 +98,7 @@
 
   <!-- 채팅 목록 -->
   <section id="rooms" class="view" hidden>
-    <header class="top big"><b>채팅</b><div class="acts"><button class="ic" id="roomsReload" aria-label="새로 고침">↻</button></div></header>
+    <header class="top big"><b>채팅</b><div class="acts"><button class="ic" id="roomsNew" aria-label="새 캐릭터">＋</button><button class="ic" id="roomsReload" aria-label="새로 고침">↻</button></div></header>
     <div class="scroll" id="roomList"></div>
   </section>
 
@@ -130,7 +130,7 @@
 
   <!-- 행동 (직접 만나서) -->
   <section id="rp" class="view" hidden>
-    <header class="top plain rp-top"><b>행동</b><span class="rp-sub" id="rpSub">직접 만나서</span>
+    <header class="top plain rp-top"><b>행동</b><button type="button" class="char-pick" hidden></button><span class="rp-sub" id="rpSub">직접 만나서</span>
       <button class="ic" id="rpMenu" aria-label="메뉴"><svg viewBox="0 0 24 24" width="22" height="22"><path d="M4 6.5h16M4 12h16M4 17.5h16" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></header>
     <div class="scroll rp-list" id="rpList"></div>
     <div class="rp-tools rp-cmds" id="rpCmds"></div>
@@ -141,7 +141,7 @@
 
   <!-- 편지 -->
   <section id="letters" class="view paper-bg" hidden>
-    <header class="top plain"><b>편지</b></header>
+    <header class="top plain"><b>편지</b><button type="button" class="char-pick" hidden></button></header>
     <div class="scroll" id="letterList"></div>
   </section>
   <section id="letterView" class="view paper-bg" hidden>

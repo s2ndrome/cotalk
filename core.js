@@ -230,6 +230,12 @@
         await putText(path, text, old && old.sha);
         return path;
     }
+    async function deleteFile(p) {
+        var old = await readText(p);
+        if (!old) return false;
+        await api('/contents/' + enc(p), { method: 'DELETE', body: { message: 'update', sha: old.sha, branch: BRANCH } });
+        return true;
+    }
     async function deleteLogin(id) {
         var path = await loginPath(id), old = await readText(path);
         if (!old) return false;
@@ -268,6 +274,6 @@
         api: api, readJSON: readJSON, modifyJSON: modifyJSON,
         uploadImage: uploadImage, imageURL: imageURL, uploadBytes: uploadBytes, mediaURL: mediaURL,
         runAI: runAI, reloadUntilChanged: reloadUntilChanged,
-        saveLogin: saveLogin, deleteLogin: deleteLogin, login: login
+        saveLogin: saveLogin, deleteLogin: deleteLogin, login: login, deleteFile: deleteFile
     };
 })(typeof window !== 'undefined' ? window : globalThis);

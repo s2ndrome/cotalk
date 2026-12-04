@@ -28,6 +28,9 @@ jobs:
             .github
             data/chat.json
             data/config.json
+            data/chars.json
+            data/chars/*/chat.json
+            data/chars/*/config.json
           sparse-checkout-cone-mode: false
       - uses: actions/setup-python@v5
         continue-on-error: true
@@ -46,4 +49,4 @@ jobs:
         if: steps.check.outputs.go == '1'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh workflow run ai.yml --ref main -f k=nudge
+        run: gh workflow run ai.yml --ref main -f k=nudge:${{ steps.check.outputs.char }}
