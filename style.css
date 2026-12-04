@@ -40,6 +40,88 @@
   --tab-rp: url(theme/rilakkuma/tab-rp.png);
   --tab-rp-on: url(theme/rilakkuma/tab-rp-on.png);
 }
+:root[data-theme="kakao"] {
+  --bg: #bacee0;
+  --bar: #ffffff;
+  --page: #f2f2f2;
+  --panel: #ffffff;
+  --text: #191919;
+  --text2: #333333;
+  --sub: #808080;
+  --bub-text: #191919;
+  --bub-text-me: #191919;
+  --btn: #191919;
+  --muted: #8f8f8f;
+  --muted2: #c6c6c6;
+  --line: rgba(0, 0, 0, .08);
+  --line2: #eeeeee;
+  --border: #e1e1e1;
+  --soft: #fffbd1;
+  --soft2: #f4f4f4;
+  --card: rgba(255, 255, 255, .94);
+  --accent: #fee500;
+  --accent-strong: #3c1e1e;
+  --heart: #f15a5a;
+  --ink-rgb: 40, 52, 64;
+  --tint-rgb: 186, 206, 224;
+  --shade-rgb: 20, 20, 20;
+  --soft-rgb: 255, 251, 209;
+  --soft2-rgb: 244, 244, 244;
+  --img-bg: url(theme/kakao/bg.jpg);
+  --img-bubble: url(theme/kakao/bubble.png);
+  --img-bubble-me: url(theme/kakao/bubble-me.png);
+  --tab-chat: url(theme/kakao/tab-chat.png);
+  --tab-chat-on: url(theme/kakao/tab-chat-on.png);
+  --tab-letter: url(theme/kakao/tab-letter.png);
+  --tab-letter-on: url(theme/kakao/tab-letter-on.png);
+  --tab-set: url(theme/kakao/tab-set.png);
+  --tab-set-on: url(theme/kakao/tab-set-on.png);
+  --tab-rp: url(theme/kakao/tab-rp.png);
+  --tab-rp-on: url(theme/kakao/tab-rp-on.png);
+  --img-deco: none;
+  --deco-space: 6px;
+}
+:root[data-theme="imessage"] {
+  --bg: #ffffff;
+  --bar: #f9f9f9;
+  --page: #f2f2f7;
+  --panel: #ffffff;
+  --text: #000000;
+  --text2: #3a3a3c;
+  --sub: #8e8e93;
+  --bub-text: #000000;
+  --bub-text-me: #ffffff;
+  --btn: #007aff;
+  --muted: #8e8e93;
+  --muted2: #c7c7cc;
+  --line: rgba(60, 60, 67, .16);
+  --line2: #e5e5ea;
+  --border: #d1d1d6;
+  --soft: #eaf3ff;
+  --soft2: #f2f2f7;
+  --card: rgba(255, 255, 255, .96);
+  --accent: #34c759;
+  --accent-strong: #007aff;
+  --heart: #ff3b30;
+  --ink-rgb: 60, 60, 67;
+  --tint-rgb: 255, 255, 255;
+  --shade-rgb: 0, 0, 0;
+  --soft-rgb: 234, 243, 255;
+  --soft2-rgb: 242, 242, 247;
+  --img-bg: url(theme/imessage/bg.jpg);
+  --img-bubble: url(theme/imessage/bubble.png);
+  --img-bubble-me: url(theme/imessage/bubble-me.png);
+  --tab-chat: url(theme/imessage/tab-chat.png);
+  --tab-chat-on: url(theme/imessage/tab-chat-on.png);
+  --tab-letter: url(theme/imessage/tab-letter.png);
+  --tab-letter-on: url(theme/imessage/tab-letter-on.png);
+  --tab-set: url(theme/imessage/tab-set.png);
+  --tab-set-on: url(theme/imessage/tab-set-on.png);
+  --tab-rp: url(theme/imessage/tab-rp.png);
+  --tab-rp-on: url(theme/imessage/tab-rp-on.png);
+  --img-deco: none;
+  --deco-space: 6px;
+}
 :root[data-theme="monkey"] {
   --bg: #fdfcf6;
   --bar: #fffffa;
@@ -162,7 +244,7 @@ input, textarea, select { font: inherit; font-size: 16px; color: var(--text); }
   -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 .bub a { color: var(--accent-strong); }
 /* 내 묶음 첫 말풍선 옆에 앉은 코리락쿠마 (테마의 Send01 그림) */
-.row.me.first .bub.txt { margin-top: 34px; }
+.row.me.first .bub.txt { margin-top: var(--deco-space, 34px); }
 .row.me.first .bub.txt::after { content: ""; position: absolute; right: -40px; top: -40px; width: 46px; height: 46px;
   background: var(--img-deco) center / contain no-repeat; pointer-events: none; }
 .bub.hl { animation: hl 1.6s ease; }
@@ -560,3 +642,21 @@ body.selecting .row.picked .bub, body.selecting .row.picked .pic { filter: drop-
 .bub .tr { display: block; font-size: .82em; line-height: 1.35; color: var(--muted); margin-top: 3px; white-space: pre-wrap; word-break: break-word; }
 .fld > label.chk { justify-content: flex-start; font-weight: 600; font-size: 14px; }
 .th-card .th-sub { font-size: 11px; color: var(--sub); margin-top: -4px; padding-bottom: 4px; }
+
+/* 카카오톡 기본: 보내기 버튼은 노랑, 하루 표시는 반투명 · 아이메시지: 이름 · 프사 없이 깔끔하게 */
+:root[data-theme="kakao"] .send:not(:disabled):not(.mic), :root[data-theme="kakao"] .rp-composer .send:not(:disabled) { background: #fee500; color: #191919; }
+:root[data-theme="kakao"] .day span { background: rgba(0, 0, 0, .14); }
+:root[data-theme="kakao"] .bub a { color: #2a6fd6; }
+:root[data-theme="imessage"] .row.me .bub a { color: #fff; }
+:root[data-theme="imessage"] .day span { background: none; color: #8e8e93; font-weight: 600; }
+:root[data-theme="imessage"] .send:not(:disabled):not(.mic) { background: #007aff; }
+/* 배경색 고르기 */
+.bg-swatches { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; align-items: center; }
+.bg-sw { width: 34px; height: 34px; border-radius: 50%; border: 2px solid rgba(0,0,0,.1); padding: 0; }
+.bg-sw.on { border-color: var(--accent-strong); box-shadow: 0 0 0 2px #fff inset; }
+.bg-custom { position: relative; width: 34px; height: 34px; border-radius: 50%; overflow: hidden; border: 2px dashed var(--border);
+  display: grid; place-items: center; font-size: 16px; color: var(--muted); background: #fff; }
+.bg-custom input { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; cursor: pointer; }
+.bg-dark #chat .name, .bg-dark #chat .top.room .title { color: #f1f4f8; }
+.bg-dark #chat .meta { color: #c9ced6; }
+.bg-dark #chat .day span { background: rgba(255, 255, 255, .16); }

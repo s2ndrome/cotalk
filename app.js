@@ -181,7 +181,12 @@
 
     // ---------------------------------------------------------------- 테마 · 앱 아이콘 (이 기기에만 저장)
     // 새 테마: style.css 에 :root[data-theme="이름"] 블록 + theme/이름/ 그림들 + 여기 한 줄
-    var THEMES = [['rilakkuma', '리락쿠마', '#cfdff6', '#895c5b'], ['monkey', '원숭이', '#fdfcf6', '#3f403f']];
+    var THEMES = [['rilakkuma', '리락쿠마', '#cfdff6', '#895c5b'], ['monkey', '원숭이', '#fdfcf6', '#3f403f'],
+                  ['kakao', '카카오톡 기본', '#bacee0', '#191919'], ['imessage', '아이메시지', '#ffffff', '#000000']];
+    // 카카오톡 기본 테마의 채팅방 배경색 (방마다 'kakao_bg:<캐릭터>', 없으면 전체 'kakao_bg')
+    var KAKAO_BGS = ['#bacee0', '#9bbbd4', '#b2c7d9', '#c6d3e0', '#a3c1ad', '#d8e4c8', '#f2d7d9', '#e6d4f0', '#f7e3b5', '#e9e9e9', '#4b5563', '#1f2a37'];
+    function kakaoBg(id) { var v = lsGet('kakao_bg:' + (id || CUR)) || lsGet('kakao_bg'); return /^#[0-9a-f]{6}$/i.test(v) ? v : ''; }
+    function hexRgb(h) { return [1, 3, 5].map(function (i) { return parseInt(h.slice(i, i + 2), 16); }); }
     function lsGet(k) { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } }
     function lsSet(k, v) { try { if (v) localStorage.setItem(k, v); else localStorage.removeItem(k); } catch (e) { toast('이 기기에 저장하지 못했어요'); } }
     function themeId() { var v = lsGet('theme'); return THEMES.some(function (t) { return t[0] === v; }) ? v : THEMES[0][0]; }
@@ -216,9 +221,17 @@
     }
     function applyTheme(id) {
         if (id) lsSet('theme', id);
-        var t = themeOf(shownTheme());
+        var t = themeOf(shownTheme()), rs = document.documentElement.style, kb = t[0] === 'kakao' && kakaoBg();
         document.documentElement.dataset.theme = t[0];
-        var mc = document.querySelector('meta[name="theme-color"]'); if (mc) mc.content = t[2];
+        if (kb) {
+            var rgb = hexRgb(kb), dark = (rgb[0] * 299 + rgb[1] * 587 + rgb[2] * 114) / 1000 < 120;
+            rs.setProperty('--bg', kb); rs.setProperty('--img-bg', 'none'); rs.setProperty('--tint-rgb', rgb.join(', '));
+            document.documentElement.classList.toggle('bg-dark', dark);
+        } else {
+            ['--bg', '--img-bg', '--tint-rgb'].forEach(function (k) { rs.removeProperty(k); });
+            document.documentElement.classList.remove('bg-dark');
+        }
+        var mc = document.querySelector('meta[name="theme-color"]'); if (mc) mc.content = kb || t[2];
         $$('img').forEach(function (i) { if (isDefaultAv(i.getAttribute('src'))) i.src = themeImg('profile.png'); });
         var h = $('.setup-art'); if (h) h.src = themeImg('hello.png');
         if (typeof avURL === 'string' && isDefaultAv(avURL)) avURL = themeImg('profile.png');
@@ -1882,6 +1895,7 @@
                     '<span class="th-tab"><img src="' + b + 'tab-chat-on.png" alt=""><img src="' + b + 'tab-rp.png" alt=""><img src="' + b + 'tab-letter.png" alt=""><img src="' + b + 'tab-set.png" alt=""></span></span>' +
                     '<b>' + esc(t[1]) + (t[0] === cur ? ' <small>사용 중</small>' : '') + '</b></button>';
             }).join('') + '</div>' +
+            (cur === 'kakao' ? bgPicker('all') : '') +
             '<div class="fld" style="margin-top:18px"><div class="lbl">앱 아이콘</div>' +
             '<p class="desc">홈 화면 아이콘과 브라우저 탭 아이콘이에요. <b>아이폰은 알림 그림도 이 아이콘</b>이라, 알림에 캐릭터 얼굴이 나오게 하려면 "캐릭터 프사"를 고르세요. 이미 홈 화면에 추가했다면 지우고 다시 추가해야 바뀌어요.</p><div class="ic-grid">' +
             icOpt('theme', '테마 따라가기', iconURL(180, 'theme')) +
@@ -1927,20 +1941,44 @@
             '<i class="th-b" style="border-image-source:url(' + b + 'bubble.png)">안녕!</i><i class="th-b me" style="border-image-source:url(' + b + 'bubble-me.png)">반가워</i></span>' +
             '<b>' + esc(label) + (on ? ' <small>사용 중</small>' : '') + '</b>' + (sub ? '<small class="th-sub">' + esc(sub) + '</small>' : '') + '</button>';
     }
+    function bgPicker(scope) {   // scope: 'room' = 이 채팅방, 'all' = 전체
+        var key = scope === 'room' ? 'kakao_bg:' + CUR : 'kakao_bg', cur = lsGet(key);
+        return '<div class="fld" style="margin-top:14px"><div class="lbl">카카오톡 기본 · 채팅방 배경색' + (scope === 'room' ? ' (이 방)' : '') + '</div>' +
+            '<div class="bg-swatches" data-bg-key="' + esc(key) + '">' +
+            '<button type="button" class="bg-sw' + (!cur ? ' on' : '') + '" data-bg="" title="' + (scope === 'room' ? '전체 설정 따라가기' : '기본') + '" style="background:linear-gradient(135deg,#bacee0 50%,#fff 50%)"></button>' +
+            KAKAO_BGS.map(function (h) { return '<button type="button" class="bg-sw' + (cur === h ? ' on' : '') + '" data-bg="' + h + '" style="background:' + h + '"></button>'; }).join('') +
+            '<label class="bg-custom" title="직접 고르기">＋<input type="color" value="' + esc(cur || '#bacee0') + '"></label></div>' +
+            '<p class="desc" style="margin-top:6px">' + (scope === 'room' ? '맨 앞 칸 = 전체 설정 따라가기' : '맨 앞 칸 = 기본 하늘색') + '. ＋ 로 원하는 색을 직접 골라요.</p></div>';
+    }
+    function bindBgPicker(root, after) {
+        $$('.bg-swatches', root).forEach(function (box) {
+            var key = box.dataset.bgKey, set = function (v) {
+                lsSet(key, v); applyTheme();
+                $$('.bg-sw', box).forEach(function (b) { b.classList.toggle('on', b.dataset.bg === v); });
+                if (after) after();
+            };
+            $$('.bg-sw', box).forEach(function (b) { b.onclick = function () { set(b.dataset.bg); }; });
+            var inp = $('input[type=color]', box); if (inp) inp.oninput = function () { set(this.value.toLowerCase()); };
+        });
+    }
     function pickRoomTheme() {
         var cur = roomTheme(), name = C('ai_name') || 'AI';
         var b = sheet(name + ' 채팅방 테마', '<p class="desc">이 채팅방에서만 쓰는 테마예요. 채팅 목록 · 설정은 전체 테마 그대로예요.</p><div class="th-grid">' +
             themePrev(themeId(), '기본', !cur, '전체 테마 (' + themeOf(themeId())[1] + ')') +
-            THEMES.map(function (t) { return themePrev(t[0], t[1], cur === t[0]); }).join('') + '</div>');
+            THEMES.map(function (t) { return themePrev(t[0], t[1], cur === t[0]); }).join('') + '</div>' +
+            (shownTheme() === 'kakao' ? bgPicker('room') : ''));
+        bindBgPicker(b, function () { renderChat(true); });
         $$('[data-room-theme]', b).forEach(function (el) {
             el.onclick = function () {
                 lsSet('theme_room:' + CUR, el.dataset.roomTheme); applyTheme(); renderChat(true);
+                if (shownTheme() === 'kakao') return pickRoomTheme();   // 카카오톡 기본이면 배경색도 바로 고를 수 있게
                 $('#sheet').hidden = true; toast(el.dataset.roomTheme ? themeOf(el.dataset.roomTheme)[1] + ' 테마로 바꿨어요' : '전체 테마를 따라가요', 1500);
             };
         });
     }
     function bindTheme() {
         var card = $('#themeCard'); if (!card) return;
+        bindBgPicker(card);
         card.onclick = function (e) {
             var t = e.target.closest('[data-theme-pick]'), i = e.target.closest('[data-icon-pick]');
             if (e.target.closest('#iconRepick')) return $('#iconIn').click();
