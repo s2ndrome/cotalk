@@ -529,7 +529,7 @@
                 (cm[1] === '페이스톡' ? '📹' : '📞') + '</span><span>' + (m.call_state === 'missed' || m.call_state === 'declined' ? '부재중 ' : '') + cm[1] + '<small>' + st + '</small></span></div>';
             vis = '';
         } else if (!me && PHOTO_RE.test(vis)) body += '<div class="pic photo-card"><span class="cam">📷</span><span>' + esc(PHOTO_RE.exec(vis)[1]) + '</span></div>';
-        else if (vis && !me && m.tr && C('translate')) body += '<div class="trw"><div data-t="1" class="bub txt">' + linkify(vis) + '</div><div class="tr">' + esc(m.tr) + '</div></div>';
+        else if (vis && !me && m.tr && C('translate')) body += '<div class="bub txt">' + linkify(vis) + '<span class="tr">' + esc(m.tr) + '</span></div>';   // 번역: 말풍선 안, 원문 밑
         else if (vis) body += '<div class="bub txt">' + linkify(vis) + '</div>';
         if (m.audio) body += '<div class="bub voice" data-audio="' + esc(m.audio) + '"' + (m._url ? ' data-url="' + m._url + '"' : '') + '><span class="pl">▶</span><span class="wave"></span><span>' + dur(m.dur) + '</span></div>';
         if (!m.img && !m.audio && !vis && !m.call && !cm) body += '<span class="ooc" title="두 번 누르면 원문">OOC</span>';
