@@ -164,7 +164,7 @@
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body { margin: 0; height: 100%; background: var(--page); color: var(--text);
-  font: 15px/1.45 -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Pretendard", "Noto Sans KR", "Malgun Gothic", sans-serif; }
+  font: 15px/1.45 "Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", sans-serif; }
 body { overflow: hidden; overscroll-behavior: none; }
 button { font: inherit; color: inherit; cursor: pointer; }
 input, textarea, select { font: inherit; font-size: 16px; color: var(--text); }
@@ -665,7 +665,7 @@ body.selecting .row.picked .bub, body.selecting .row.picked .pic { filter: drop-
 .top-mid { justify-self: center; display: flex; flex-direction: column; align-items: center; min-width: 0; }
 .top-av { display: none; }
 :root[data-theme="imessage"] body, :root[data-theme="imessage"] input, :root[data-theme="imessage"] textarea, :root[data-theme="imessage"] button, :root[data-theme="imessage"] select {
-  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Apple SD Gothic Neo", "Helvetica Neue", "Noto Sans KR", "Malgun Gothic", sans-serif; }
+  font-family: "Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont, "SF Pro Text", "Apple SD Gothic Neo", "Helvetica Neue", "Noto Sans KR", sans-serif; }
 :root[data-theme="imessage"] body { letter-spacing: -0.2px; -webkit-font-smoothing: antialiased; }
 /* 위 막대 */
 :root[data-theme="imessage"] .top.room { align-items: center; padding: calc(env(safe-area-inset-top) + 6px) 6px 7px;
