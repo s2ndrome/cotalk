@@ -175,7 +175,7 @@ DEFAULTS = {
     'nudge_mode': 'gap',
     'call_model': 'gemini-3.8-live',
     'call_voice': 'Charon',
-    'call_ai': 'some',
+    'call_ai': 'off',
     'call_provider': 'auto',
     'call_location': 'us-central1',
     'eleven_agent': '',
@@ -588,6 +588,7 @@ def memory(store):
 # ---------------------------------------------------------------- 답을 말풍선으로
 PHOTO = re.compile(r'\(\s*사진\s*[:：]\s*([^()]+?)\s*\)')
 CALL = re.compile(r'\[\s*(보이스톡|페이스톡)\s*\]')
+CALLS_ON = False          # 보이스톡 · 페이스톡 꺼 둠: 캐릭터가 [보이스톡] 으로 먼저 걸지 않음
 CALL_RULE = ('- 아주 가끔(목소리가 너무 듣고 싶거나, 문자로 하기엔 긴 얘기일 때) 말풍선 하나를 통째로 [보이스톡] 또는 [페이스톡] 으로 보내면 '
              '{user}에게 전화를 거는 거야. 하루에 한두 번 이하로, 정말 그럴 만할 때만.')
 
@@ -859,7 +860,7 @@ def make_chat(store, cfg):
               f"{REPLY_RULE}"
               f"{reply_style(cfg, pending, target)}"
               f"{names(cfg, P(cfg, 'photo', PHOTO_RULE))}"
-              + (f"\n{names(cfg, CALL_RULE)}" if str(C(cfg, 'call_ai')) != 'off' else ''))
+              + (f"\n{names(cfg, CALL_RULE)}" if CALLS_ON and str(C(cfg, 'call_ai')) != 'off' else ''))
     if imgs:
         prompt += fix_josa(f'\n- {u}이(가) 사진을 보냈어 (첨부). 사진을 직접 보고 그 내용에 맞게 반응해.')
     tail = ''
@@ -1088,7 +1089,7 @@ def make_nudge(store, cfg, decided=False):
     situation = (f"마지막 대화 뒤로 {int(gap * 60)}분 지났어. 네가 먼저 메시지를 보내." if gap < 1 else
                  f"마지막 대화 뒤로 {int(gap)}시간 지났어. 네가 먼저 메시지를 보내.") if free else f"{u}에게서 {int(gap)}시간째 연락이 없어. 네가 먼저 메시지를 보내."
     rule = P(cfg, 'nudge', NUDGE_FREE_RULE if free else NUDGE_RULE)
-    if str(C(cfg, 'call_ai')) != 'off':
+    if CALLS_ON and str(C(cfg, 'call_ai')) != 'off':
         rule += '\n' + CALL_RULE
     prompt = (fix_josa(f"지금은 {date_label(day)} {t.strftime('%H:%M')}. {situation}\n\n") +
               f"# 기억\n{memory(store)}\n\n# 마지막 대화\n{history(store, cfg)}\n\n"

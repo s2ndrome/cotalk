@@ -38,7 +38,7 @@
         provider: 'vertex', vertex_location: 'global', youtube: true, youtube_minutes: 10,
         nudge: false, nudge_hours: 6, nudge_quiet: '0-8', nudge_max: 2, nudge_mode: 'gap', nudge_per_day: 3, short_style: 'some',
         short_every: 10, short_count: 12, short_chars: 150, web_search: false, safety: 'off',
-        call_model: 'gemini-3.8-live', call_voice: 'Charon', call_ai: 'some', call_note: '', call_captions: true, call_provider: 'auto', call_location: 'us-central1', eleven_agent: '', eleven_voice: '', call_face: 'same',
+        call_model: 'gemini-3.8-live', call_voice: 'Charon', call_ai: 'off', call_note: '', call_captions: true, call_provider: 'auto', call_location: 'us-central1', eleven_agent: '', eleven_voice: '', call_face: 'same',
         call_first_out: '응, 여보세요?', call_first_in: '어, 받았네.',
         rp: { style: '', user_note: '', note: '', first: '', format: '', models: [], think: '', history: 20, kakao: 15, cmds: '',
               len_on: true, len_min: 700, len_max: 1200, max_tokens: 8192, web: false }
@@ -551,10 +551,10 @@
         if (m.call) {
             var ck = m.call === 'face' ? '페이스톡' : '보이스톡';
             body += '<div class="bub callcard" data-callback="' + m.call + '"><span class="ci">' + (m.call === 'face' ? '📹' : '📞') + '</span><span>' +
-                (m.dur ? ck + ' 해요<small>' + dur(m.dur) + '</small>' : '취소된 ' + ck + '<small>눌러서 다시 걸기</small>') + '</span></div>';
+                (m.dur ? ck + ' 해요<small>' + dur(m.dur) + '</small>' : '취소된 ' + ck + '<small></small>') + '</span></div>';
             vis = '';
         } else if (cm) {
-            var st = { answered: '통화함', declined: '거절함', missed: '부재중' }[m.call_state] || (me ? '' : '눌러서 받기');
+            var st = { answered: '통화함', declined: '거절함', missed: '부재중' }[m.call_state] || '';
             body += '<div class="bub callcard" data-callback="' + (cm[1] === '페이스톡' ? 'face' : 'voice') + '"' + (me ? '' : ' data-callin="' + esc(m.id) + '"') + '><span class="ci">' +
                 (cm[1] === '페이스톡' ? '📹' : '📞') + '</span><span>' + (m.call_state === 'missed' || m.call_state === 'declined' ? '부재중 ' : '') + cm[1] + '<small>' + st + '</small></span></div>';
             vis = '';
@@ -600,6 +600,7 @@
         if (e.target.closest('[data-retry]')) { failed = false; runChat(); return; }
         var vb = e.target.closest('.bub.voice'); if (vb && vb.dataset.audio !== 'uploading') { playVoice(vb); return; }
         var cc = e.target.closest('.bub.callcard');
+        if (cc && !CALLS_ON) return;   // 통화 기능 꺼짐: 지난 통화 카드는 기록으로만
         if (cc) {
             var inId = cc.dataset.callin, im = inId && store.chat.find(function (r) { return r.id === inId; });
             if (im && !im.call_state && Date.now() - new Date(im.at).getTime() < 3 * 60000) ringIn(im); else startCall(cc.dataset.callback);
@@ -1334,12 +1335,13 @@
     // ---------------------------------------------------------------- 보이스톡 · 페이스톡 (Gemini Live 실시간 음성: 브라우저가 직접 연결, 1회용 임시 키는 Actions가 만들어 줌)
     var call = null, handledCalls = {};
     var LIVE_URL = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1alpha.GenerativeService.BidiGenerateContentConstrained?access_token=';
-    $('#btnCall').onclick = function () {
+    var CALLS_ON = false;   // 보이스톡 · 페이스톡 꺼 둠 (다시 켜려면 true + index.html 의 통화 버튼 · 설정 카드 되살리기)
+    if ($('#btnCall')) $('#btnCall').onclick = function () {
         var r = this.getBoundingClientRect();
         menu(r.left - 90, r.bottom + 4, [['📞  보이스톡', function () { startCall('voice'); }], ['📹  페이스톡', function () { startCall('face'); }]]);
     };
     function checkIncoming(rows) {
-        if (call) return;
+        if (!CALLS_ON || call) return;
         (rows || []).forEach(function (m) {
             if (call || m.from !== 'ai' || m.call_state || handledCalls[m.id] || !CALL_RE.test(visible(m.text))) return;
             if (Date.now() - new Date(m.at).getTime() > 3 * 60000) return;     // 3분 지난 건 부재중으로만
@@ -1805,28 +1807,7 @@
             '<div class="fld"><div class="lbl">행동 모델</div><p class="desc">긴 글이라 좋은 모델을 추천해요</p>' + modelChips('rp.models', ((draft.rp || {}).models || [])[0] || '', true) + '</div>' +
             '<details class="howto"><summary>예비 모델 · 직접 넣기</summary>' + fld('rp.models', '행동 모델 목록', '비우면 메시지 모델을 따라가요. 한 줄에 하나', 'lines', { ph: 'gemini-4-carbon' }) + '</details></details>');
 
-        // 보이스톡 · 페이스톡
-        var VOICES = [['Algieba', 'Algieba · 매끄럽고 부드러운 저음 (추천)'], ['Enceladus', 'Enceladus · 숨결 섞인 낮은 목소리 (추천)'], ['Charon', 'Charon · 차분한 중저음'],
-                      ['Umbriel', 'Umbriel · 느긋하고 편안한 저음'], ['Iapetus', 'Iapetus · 또렷한 중저음'], ['Algenib', 'Algenib · 살짝 거친 허스키'],
-                      ['Orus', 'Orus · 단단한 목소리'], ['Alnilam', 'Alnilam · 단단하고 힘 있는'], ['Schedar', 'Schedar · 고른 톤'], ['Sadaltager', 'Sadaltager · 지적인 톤'],
-                      ['Zubenelgenubi', 'Zubenelgenubi · 캐주얼'], ['Achird', 'Achird · 친근한'], ['Rasalgethi', 'Rasalgethi · 설명하는 톤'], ['Fenrir', 'Fenrir · 들뜬'], ['Puck', 'Puck · 밝은'],
-                      ['Sulafat', 'Sulafat · 따뜻한'], ['Gacrux', 'Gacrux · 성숙한'], ['Vindemiatrix', 'Vindemiatrix · 다정한'], ['Achernar', 'Achernar · 부드러운'], ['Despina', 'Despina · 매끄러운'],
-                      ['Kore', 'Kore · 단단한'], ['Aoede', 'Aoede · 산뜻한'], ['Leda', 'Leda · 어린'], ['Zephyr', 'Zephyr · 밝은'], ['Callirrhoe', 'Callirrhoe · 편안한'],
-                      ['Autonoe', 'Autonoe · 밝은'], ['Erinome', 'Erinome · 또렷한'], ['Laomedeia', 'Laomedeia · 경쾌한'], ['Pulcherrima', 'Pulcherrima · 적극적인'], ['Sadachbia', 'Sadachbia · 생기 있는']];
-        h.push('<details class="card"><summary>보이스톡 · 페이스톡<span class="sum-sub">실시간 통화</span></summary>' +
-            '<p class="desc">통화는 구글 Gemini Live(실시간 음성)에 브라우저가 직접 연결돼요. 걸 때마다 Actions가 1회용 임시 키를 만들어서 연결까지 20~40초 걸려요. ' +
-            '버텍스(VERTEX_JSON · 구글 클라우드 크레딧) 또는 AI Studio 키(GEMINI_API_KEY) 중 하나로 연결해요.</p>' +
-            fld('call_provider', '통화에 쓸 곳', '자동: ElevenLabs(에이전트 ID가 있으면) → 버텍스 → AI Studio', 'sel', { options: [['auto', '자동'], ['eleven', 'ElevenLabs (가장 자연스러운 목소리)'], ['vertex', '버텍스 (클라우드 크레딧)'], ['studio', 'AI Studio 키']] }) +
-            fld('eleven_agent', 'ElevenLabs 에이전트 ID', 'ElevenLabs → Agents → 만든 에이전트의 ID (agent_…). Secret ELEVENLABS_API_KEY 도 필요해요', 'text', { ph: 'agent_…' }) +
-            fld('eleven_voice', 'ElevenLabs 목소리 ID (선택)', '비우면 에이전트에서 고른 목소리. 여기서 바꾸려면 에이전트 Security → Overrides 에서 Voice 를 켜야 해요', 'text') +
-            '<div class="grid2">' + fld('call_first_out', '내가 걸었을 때 첫마디', '', 'text') + fld('call_first_in', '캐릭터가 걸었을 때 첫마디', '', 'text') + '</div><br>' +
-            fld('call_face', '페이스톡', 'ElevenLabs는 카메라를 못 봐요. 화면을 보게 하려면 페이스톡만 구글로', 'sel', { options: [['same', '보이스톡과 같게'], ['google', '페이스톡은 구글 (화면 보기)']] }) +
-            fld('call_location', '버텍스 통화 지역', '안 되면 global 이나 다른 지역으로', 'text', { ph: 'us-central1' }) +
-            fld('call_model', '통화 모델', 'AI Studio의 Live(실시간) 모델 이름', 'text', { ph: DEF.call_model }) +
-            fld('call_voice', '목소리', '위쪽이 낮은 목소리예요. 이름만 보고 고르기 어려우면 몇 개 바꿔 가며 걸어 보세요. 톤·속도는 통화 노트로 더 조절돼요.', 'sel', { options: VOICES.concat(VOICES.some(function (v) { return v[0] === draft.call_voice; }) || !draft.call_voice ? [] : [[draft.call_voice, draft.call_voice]]) }) +
-            fld('call_ai', '캐릭터가 먼저 전화 걸기', '카톡·먼저 연락하기 중에 가끔 [보이스톡]/[페이스톡]을 걸어요', 'sel', { options: [['off', '끄기'], ['some', '가끔']] }) +
-            fld('call_captions', '통화 중 자막 보이기', '', 'chk') +
-            fld('call_note', '통화 노트', '통화할 때만 쓰는 지시 (예: 목소리 톤, 말 빠르기, 부르는 호칭)', 'area') + '</details>');
+        // 보이스톡 · 페이스톡: 기능을 꺼 둠 (설정에서도 뺌)
 
         // 먼저 연락하기
         h.push('<details class="card"><summary>먼저 연락하기<span class="sum-sub">' + (draft.nudge ? '켜짐' : '꺼짐') + '</span></summary>' +
@@ -2077,7 +2058,7 @@
     function ico(n) { return '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (ICO[n] || ICO.dot) + '</svg>'; }
     var SET_MENU = [
         ['캐릭터', [['프로필', 'user', '이름 · 프사 · 시간대', 1], ['캐릭터', 'card', '', 1], ['페르소나', 'me', ''], ['프롬프트 · 문체', 'pen', ''], ['로어북', 'book', ''], ['정규식', 'swap', '']]],
-        ['대화', [['행동', 'scene', ''], ['보이스톡 · 페이스톡', 'phone', ''], ['먼저 연락하기', 'mail', '']]],
+        ['대화', [['행동', 'scene', ''], ['먼저 연락하기', 'mail', '']]],
         ['AI', [['AI 옵션', 'gear', '', 1], ['기억', 'mind', ''], ['보관함', 'box', '']]],
         ['기타', [['테마', 'palette', ''], ['이 기기', 'device', '알림 · 글자 크기 · 토큰 · 열쇠']]]
     ];
@@ -2127,7 +2108,7 @@
         });
         setSec = found ? name : null;
         body.classList.toggle('paging', !!found);
-        body.classList.toggle('show-note', !!found && ['캐릭터', '페르소나', '프롬프트 · 문체', '로어북', '행동', '보이스톡 · 페이스톡', '먼저 연락하기'].indexOf(name) >= 0);
+        body.classList.toggle('show-note', !!found && ['캐릭터', '페르소나', '프롬프트 · 문체', '로어북', '행동', '먼저 연락하기'].indexOf(name) >= 0);
         $('#setBack').hidden = !found;
         $('#setTitle').textContent = found ? name : '설정';
         if (found) $$('textarea', found).forEach(autoGrow);
