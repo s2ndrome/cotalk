@@ -160,6 +160,7 @@
     }
     // ---------------------------------------------------------------- 선 아이콘 (픽토그램) — s2ndrome/t 와 같음
     var PG = {
+        smile: '<circle cx="12" cy="12" r="9"/><path d="M8.5 14.5a4.5 4.5 0 0 0 7 0M9 10h.01M15 10h.01"/>',
         plus: '<path d="M12 6v12M6 12h12"/>',
         minus: '<path d="M6 12h12"/>',
         won: '<circle cx="12" cy="12" r="8.5"/><path d="m7.8 8.5 1.9 7 2.3-6 2.3 6 1.9-7M7 11.6h10"/>',
@@ -504,6 +505,7 @@
     async function enter(fresh) {
         var sv;
         try { await loadAll(); } catch (e) { return fail(e); }
+        if (window.Stk) Stk.load();
         header();
         if (fresh || !cfgExists) { show('settings'); toast('먼저 이름·캐릭터·모델을 저장해 주세요', 3000); }
         else if (!/[#&]c=/.test(location.hash) && (sv = lastView()) && sv.tab && ['rooms', 'chat', 'rp', 'letters', 'settings'].indexOf(sv.tab === 'letterView' ? 'letters' : sv.tab) >= 0) {   // 새로고침하면 보던 화면 그대로
@@ -596,6 +598,7 @@
         fxScan(box);
         if (keep) box.scrollTop = box.scrollHeight - oldH + oldTop;
         loadImgs(box);
+        if (window.Stk) Stk.hydrate(box);
         if (tab === 'chat' && document.visibilityState === 'visible') markSeen();
         $('#toBottom').hidden = nearBottom();
     }
@@ -618,11 +621,12 @@
         } else if (payOn() && PAY_RE.test(vis)) {
             body += payHTML(m, me, PAY_RE.exec(vis));
             vis = '';
+        } else if (window.Stk && Stk.is(vis)) { body += Stk.html(vis); vis = '';
         } else if (!me && PHOTO_RE.test(vis)) body += '<div class="pic photo-card"><span class="cam">' + pg('camera') + '</span><span>' + esc(PHOTO_RE.exec(vis)[1]) + '</span></div>';
         else if (vis && !me && m.tr && C('translate')) body += '<div class="bub txt">' + linkify(vis) + '<span class="tr">' + esc(m.tr) + '</span></div>';   // 번역: 말풍선 안, 원문 밑
         else if (vis) { var fxn = fxOf(m, vis); body += '<div class="bub txt' + (fxn === 'ink' && !inkShown[m.id] ? ' ink' : '') + '"' + (fxn ? ' data-fx="' + fxn + '" data-fxid="' + esc(m.id) + '"' : '') + '>' + linkify(vis) + (fxn === 'ink' ? '<i class="ink-dust"></i>' : '') + '</div>'; }
         if (m.audio) body += '<div class="bub voice" data-audio="' + esc(m.audio) + '"' + (m._url ? ' data-url="' + m._url + '"' : '') + '><span class="pl">▶</span><span class="wave"></span><span>' + dur(m.dur) + '</span></div>';
-        if (!m.img && !m.audio && !vis && !m.call && !cm && !m._receipt && !PAY_RE.test(visible(m.text))) body += '<span class="ooc" title="두 번 누르면 원문">OOC</span>';
+        if (!m.img && !m.audio && !vis && !m.call && !cm && !(window.Stk && Stk.is(visible(m.text))) && !m._receipt && !PAY_RE.test(visible(m.text))) body += '<span class="ooc" title="두 번 누르면 원문">OOC</span>';
         var unread = me && !m._receipt && m.at > (store.answered_upto || '') && m.at > readMark && !oocOnly(m.text);
         var meta = '<span class="meta">' + (unread ? '<span class="one">1</span>' : '') + (m.fav ? '<span class="fav">♥</span>' : '') +
             (last ? '<span>' + timeLabel(m.at) + '</span>' : '') + '</span>';
@@ -701,6 +705,13 @@
     });
     // 전송 버튼을 눌러도 입력창 포커스 유지 (키보드가 내려가며 화면이 밀려 탭이 빗나가는 것 방지)
     $('#btnSend').addEventListener('mousedown', function (e) { e.preventDefault(); });
+    if (window.Stk) Stk.init({                              // 😊 → 이모티콘 고르기 → 한 번 더 눌러 보내기
+        send: function (text) { save({ id: uid('m'), from: 'me', text: text, at: stamp() }); },
+        toast: function (t) { toast(t, 2500); }, fail: fail,
+        confirm: function (msg, go) { confirmBox(msg, '지우기', true).then(function (ok) { if (ok) go(); }); },
+        openSettings: function () { show('settings'); openSetPage('이모티콘'); },
+        onToggle: function (on) { if (on) scrollBottom(); }
+    });
     $('#btnPhoto').onclick = function () {
         var r = this.getBoundingClientRect();
         menu(r.left, r.top - 150, [['사진', function () { $('#photoIn').click(); }, 'image'], ['음성 파일', function () { $('#audioIn').click(); }, 'music']].concat(payOn() ? [['송금', paySend, 'won']] : []));
@@ -1270,6 +1281,7 @@
         if (payOn() && PAY_RE.test(visible(m.text))) return '송금 ' + won(PAY_RE.exec(visible(m.text))[1]);
         if (CALL_RE.test(visible(m.text))) return '📞 ' + visible(m.text).replace(/[\[\]\s]/g, '');
         var v = visible(m.text);
+        if (window.Stk && Stk.is(v)) return '이모티콘';
         if (PHOTO_RE.test(v)) return '사진';
         return v || 'OOC';
     }
@@ -2327,6 +2339,7 @@
             '</div>' + (lsGet('app_icon_180') ? '<button type="button" class="btn small" id="iconRepick" style="margin-top:8px">다른 사진으로 바꾸기</button>' : '') +
             '<input type="file" id="iconIn" accept="image/*" hidden></div></details>');
         h.push(window.Deco ? Deco.card() : '');
+        h.push(window.Stk ? Stk.card() : '');
 
         // 위젯 (Scriptable) — 캐릭터마다
         h.push('<details class="card"><summary>위젯<span class="sum-sub">홈 화면 · 잠금 화면 (Scriptable)</span></summary>' +
@@ -2337,7 +2350,7 @@
             '<li>홈 화면을 길게 눌러 <b>+</b> → Scriptable → 크기 고르기 → 추가한 위젯을 길게 눌러 <b>위젯 편집</b> → Script: <b>톡 위젯</b> · Parameter: <b>캐릭터 이름</b> (비우면 첫 캐릭터. 노래만 크게: <b>노래 ' + esc(C('ai_name') || '이름') + '</b>).</li></ol>' +
             '<div class="btns"><button class="btn small primary" id="wgScript">스크립트 복사</button><button class="btn small" id="wgKey">열쇠 복사</button></div>' +
             '<p class="desc">열쇠가 있으면 대화를 볼 수 있으니 복사한 다음엔 다른 데 붙여 넣지 마세요.</p>' +
-            wgColorsHTML() +
+            wgCharsHTML() + wgColorsHTML() +
             fld('wcss', '위젯 CSS', '진짜 CSS 를 아이폰 위젯에 맞게 비슷하게 읽어서 입혀요 (Scriptable 은 원래 CSS 를 못 써서 자주 쓰는 속성만 돼요). 위 색보다 나중에 적용돼요.', 'area', { ph: "/* 예시 */\n.widget { background: linear-gradient(#fff0f5, #ffd6e7); }\n.now { background: rgba(255,255,255,.7); border: 2px solid #ff8fb1; border-radius: 22px; }\n.doing { font-size: 17px; color: #5a2340; }\n.heart { color: #ff3366; }\n.medium .think { display: none; }" }) +
             '<details class="dc-help"><summary>위젯 클래스 · 속성 보기</summary><table><tr><td><code>.widget</code></td><td>위젯 전체 (배경 · padding · background-image)</td></tr><tr><td><code>.header</code></td><td>위쪽 줄 (프사 · 이름 · D+)</td></tr><tr><td><code>.avatar</code></td><td>프사 (width · border-radius)</td></tr><tr><td><code>.name / .status</code></td><td>이름 / 상태메시지</td></tr><tr><td><code>.dday</code></td><td>D+ 칩 (배경 · 글자색)</td></tr><tr><td><code>.now</code></td><td>지금 카드 (상자)</td></tr><tr><td><code>.now-label / .now-time</code></td><td>"지금 OO은" / "몇 분 전"</td></tr><tr><td><code>.doing / .place</code></td><td>하는 일 / 있는 곳</td></tr><tr><td><code>.think</code></td><td>속마음 한 줄</td></tr><tr><td><code>.mood</code></td><td>기분 칩</td></tr><tr><td><code>.miss</code></td><td>"보고 싶음" 글자</td></tr><tr><td><code>.hearts / .heart / .heart-empty</code></td><td>하트 줄 / 찬 하트 / 빈 하트</td></tr><tr><td><code>.song</code></td><td>오늘의 노래 카드 (상자)</td></tr><tr><td><code>.song-cover / .song-play</code></td><td>앨범 그림 / 재생 아이콘</td></tr><tr><td><code>.song-label / .song-title / .song-artist / .song-say</code></td><td>노래 글자들</td></tr><tr><td><code>.todos / .todo-title / .todo-left</code></td><td>할 일 묶음 / 제목 / 남은 개수</td></tr><tr><td><code>.todo / .todo-done / .todo-icon / .todo-by</code></td><td>할 일 줄 / 끝낸 것 / 동그라미 / 누가 넣었는지</td></tr><tr><td><code>.footer</code></td><td>맨 아래 줄</td></tr><tr><td><code>.weather / .weather-icon</code></td><td>날씨 글자 / 아이콘</td></tr><tr><td><code>.distance / .last-talk</code></td><td>거리 / 마지막 연락</td></tr><tr><td><code>.small .X / .medium .X / .large .X</code></td><td>그 크기 위젯에서만</td></tr></table><p class="desc"><b>되는 속성</b>: background (색 · linear-gradient(to right, 색, 색)) · background-image: url(https://…) (.widget 만) · color · border (2px solid 색) · border-color · border-width · border-radius · padding · font-size · font-weight · font-family (아이폰 글꼴 이름 · rounded) · opacity · text-align · max-lines · width (그림) · display: none (숨기기)</p></details>' +
             fld('ai_real_name', '캐릭터 실제 이름', '위젯에서 \'지금 OO은\' 으로 불러요. 성+이름 세 글자면 이름만 (성유진 → 유진). 비우면 카톡 이름', 'text', { ph: '예: 성유진' }) +
@@ -2379,6 +2392,7 @@
         setAvatar();
         bindTheme();
         if (window.Deco) Deco.bind(toast);
+        if (window.Stk) Stk.bind();
         wgBind();
         if ($('#wgScript')) {
             var wgSrc = '';
@@ -2530,7 +2544,20 @@
         WG_KEYS.forEach(function (k) { el.style.setProperty('--w-' + k[0], wgCol(k[0])); });
         $$('.wg-col input').forEach(function (i) { var k = i.dataset.k.split('.')[1]; if (i.value !== wgCol(k)) i.value = wgCol(k); });
     }
+    function wgCharsHTML() {      // 캐릭터마다 위젯 하나씩: Parameter 에 이름
+        var nm = function (c) { return c.id === CUR ? (C('ai_name') || 'AI') : ((charMeta[c.id] || {}).name || '이름 없음'); };
+        return '<div class="wg-chars"><p class="lbl">캐릭터별 위젯</p>' + charList.map(function (c) {
+            var on = c.id === CUR, n = nm(c);
+            return '<div class="wg-char' + (on ? ' on' : '') + '"><span class="wg-cn"><b>' + esc(n) + '</b><small>Parameter: ' + esc(n) + '</small></span>' +
+                '<button type="button" class="btn small" data-wgpar="' + esc(n) + '">이름 복사</button>' +
+                (on ? '<span class="wg-cur">지금 꾸미는 중</span>' : '<button type="button" class="btn small" data-wgchar="' + esc(c.id) + '">꾸미기</button>') + '</div>';
+        }).join('') + '<p class="desc">위젯을 캐릭터마다 하나씩 홈 화면에 추가하고, 위젯 편집 → Parameter 에 그 캐릭터 이름을 넣어요. 아래 색 · CSS · 날씨 · 지금 · 노래는 <b>' + esc(C('ai_name') || '이 캐릭터') + '</b> 위젯에만 적용돼요. 다른 캐릭터는 <b>꾸미기</b>를 눌러 바꿔요.</p></div>';
+    }
     function wgBind() {
+        $$('[data-wgpar]').forEach(function (b) { b.onclick = function () { copy(b.dataset.wgpar); }; });
+        $$('[data-wgchar]').forEach(function (b) {
+            b.onclick = async function () { if (await switchChar(b.dataset.wgchar)) { restorePage = '위젯'; show('settings'); toast((C('ai_name') || '캐릭터') + ' 위젯을 꾸며요', 2000); } };
+        });
         if (!$('#wgPrev')) return;
         wgPrev();
         $$('.wg-col input').forEach(function (i) { i.addEventListener('input', function () { setTimeout(wgPrev, 0); }); });
@@ -2571,15 +2598,15 @@
     }
     // ---------------------------------------------------------------- 아이폰 설정처럼: 목록 → 눌러서 들어가기 (s2ndrome/t 와 같은 디자인)
     var setPage = null;    // 지금 들어가 있는 항목 이름 (null = 목록)
-    var IOS_GROUPS = [['프로필', '캐릭터', '페르소나'], ['프롬프트 · 문체', '로어북', '정규식'],
+    var IOS_GROUPS = [['프로필', '캐릭터', '페르소나'], ['프롬프트 · 문체', '로어북', '정규식', '이모티콘'],
                       ['행동', '먼저 연락하기', '위젯'], ['AI 옵션', '기억', '보관함'], ['테마', '채팅방 꾸미기', '이 기기']];
     var IOS_HEAD = ['캐릭터', '대화', '연락', '데이터', '모든 캐릭터 공통'];
-    var IOS_SHARED = { '테마': 1, '채팅방 꾸미기': 1, '이 기기': 1 };   // 캐릭터와 상관없이 이 기기 전체에 적용되는 항목
+    var IOS_SHARED = { '이모티콘': 1, '테마': 1, '채팅방 꾸미기': 1, '이 기기': 1 };   // 캐릭터와 상관없이 이 기기 전체에 적용되는 항목
     var IOS_ICON = {
         '프로필': 'user', '캐릭터': 'chat', '페르소나': 'persona',
         '프롬프트 · 문체': 'pen', '로어북': 'book', '정규식': 'code',
         '행동': 'spark', '보이스톡 · 페이스톡': 'phone', '먼저 연락하기': 'bell',
-        'AI 옵션': 'cpu', '기억': 'folder', '보관함': 'box', '이 기기': 'device', '테마': 'palette', '채팅방 꾸미기': 'image', '위젯': 'widget'
+        'AI 옵션': 'cpu', '기억': 'folder', '보관함': 'box', '이 기기': 'device', '테마': 'palette', '채팅방 꾸미기': 'image', '이모티콘': 'smile', '위젯': 'widget'
     };
     var IOS_REQ = { '프로필': 1, '캐릭터': 1, 'AI 옵션': 1 };   // 처음엔 필수 표시 (cotalk)
     function secName(d) { var s = $('summary', d); return s ? s.firstChild.textContent.trim() : ''; }
