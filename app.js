@@ -2326,7 +2326,7 @@
         var reps = l.replies || [], aiN = reps.filter(function (r) { return r.from === 'ai'; }).length;
         var html = '<div class="paper" id="paper"><span class="dt">' + dateLabel(day) + '</span>' + esc(l.body) + '</div><div class="thread">';
         reps.forEach(function (r) {
-            html += '<div class="reply ' + (r.from === 'me' ? 'me' : 'ai') + '"><div class="by">' + esc(r.from === 'me' ? (C('user_name') || '나') : (C('ai_name') || 'AI')) +
+            html += '<div class="reply ' + (r.from === 'me' ? 'me' : 'ai') + '" data-rid="' + esc(r.id) + '"><div class="by">' + esc(r.from === 'me' ? (C('user_name') || '나') : (C('ai_name') || 'AI')) +
                 '<span class="tm">' + timeLabel(r.at) + '</span></div>' + linkify(r.text) + '</div>';
         });
         if (replyBusy || letterBusy) html += '<div class="reply ai typing"><span class="dots"><i></i><i></i><i></i></span></div>';
@@ -2334,7 +2334,64 @@
         if (aiN >= +C('max_letter_replies')) html += '<p class="muted">이 편지에는 더 답장할 수 없어요.</p>';
         else html += '<div class="reply-box"><textarea id="replyIn" placeholder="답장 쓰기"></textarea><button class="btn primary" id="replySend"' + (replyBusy ? ' disabled' : '') + '>보내기</button></div>';
         box.innerHTML = html;
+        bindReps(day, box);
         var ta = $('#replyIn'); if (ta) { ta.oninput = function () { autoGrow(ta); }; $('#replySend').onclick = function () { sendReply(day, ta.value); }; }
+    }
+    // 답장 · 답글: 눌러서 메뉴 (다시 받기 · 복사 · 삭제). 마지막 답글엔 ↻ 버튼
+    function bindReps(day, box) {
+        var l = store.letters[day], reps = (l && l.replies) || [];
+        $$('[data-rid]', box).forEach(function (el) {
+            el.onclick = function (e) {
+                if (e.target.closest('a') || String(window.getSelection && window.getSelection()) !== '') return;
+                if (e.target.closest('.nt-rr')) { e.stopPropagation(); return rerollRep(day, el.dataset.rid); }
+                repMenu(day, el.dataset.rid, e.clientX, e.clientY);
+            };
+        });
+        var last = reps[reps.length - 1];
+        if (last && !replyBusy && !letterBusy) {
+            var el = $('[data-rid="' + last.id + '"]', box);
+            if (el) el.insertAdjacentHTML('beforeend', last.from === 'ai' ? '<button type="button" class="nt-rr">↻ 다시 받기</button>' : '');
+            if (el && last.from === 'me') { el.insertAdjacentHTML('beforeend', '<button type="button" class="nt-rr ask">답글 받기</button>'); $('.nt-rr.ask', el).onclick = function (e) { e.stopPropagation(); askReply(day); }; }
+        }
+    }
+    function repMenu(day, id, x, y) {
+        var l = store.letters[day], reps = (l && l.replies) || [], i = reps.findIndex(function (r) { return r.id === id; }), r = reps[i];
+        if (!r || replyBusy) return;
+        var items = [];
+        if (r.from === 'ai') items.push(['다시 받기', function () { rerollRep(day, id); }]);
+        if (r.from === 'me' && i === reps.length - 1) items.push(['답글 받기', function () { askReply(day); }]);
+        items.push(['복사', function () { copy(r.text); }]);
+        items.push(['삭제', function () {
+            var nx = reps[i + 1], withAi = r.from === 'me' && nx && nx.from === 'ai';
+            confirmBox(r.from === 'me' ? '이 답장을 지울까요?' + (withAi ? ' 여기에 달린 답글도 같이 지워져요.' : '') : '이 답글을 지울까요?', '삭제', true).then(function (ok) {
+                if (ok) cutReps(day, function (list) { return list.filter(function (x) { return x.id !== id && !(withAi && x.id === nx.id); }); }, '지웠어요');
+            });
+        }]);
+        menu(x, y, items);
+    }
+    async function cutReps(day, fn, msg) {
+        try {
+            setStore(await Core.modifyJSON(CHAT, STORE0(), function (d) { var l = d.letters && d.letters[day]; if (l) l.replies = fn(l.replies || []); }, '편지 답장'));
+            if (msg) toast(msg, 1500);
+            if (tab === 'letterView' && openLetter === day) renderLetter(day);
+            return true;
+        } catch (e) { fail(e); return false; }
+    }
+    async function rerollRep(day, id) {          // 그 답글(과 그 뒤)을 지우고 새로 받기
+        var reps = ((store.letters[day] || {}).replies) || [], i = reps.findIndex(function (r) { return r.id === id; });
+        if (i < 0 || replyBusy) return;
+        if (i < reps.length - 1 && !(await confirmBox('이 답글 뒤의 답장 · 답글도 같이 지워지고 새로 받아요.', '다시 받기'))) return;
+        if (await cutReps(day, function (list) { return list.slice(0, i); })) askReply(day);
+    }
+    async function askReply(day) {
+        if (replyBusy || !cfgReady()) return;
+        replyBusy = true; renderLetter(day);
+        var old = store.updated_at, res;
+        try { res = await aiRun('reply', { date: day }); } catch (e) { res = 'error'; fail(e); }
+        if (res === 'success') { try { setStore(await Core.reloadUntilChanged(CHAT, STORE0(), old)); } catch (e) {} if (store.updated_at === old) res = 'empty'; }
+        if (res !== 'success' && res !== 'error') toast('답글을 못 받았어요. 잠시 뒤 다시 해 주세요', 3500);
+        replyBusy = false;
+        if (tab === 'letterView' && openLetter === day) renderLetter(day);
     }
     async function sendReply(day, text) {
         text = String(text || '').trim(); if (!text || replyBusy || !cfgReady()) return;
