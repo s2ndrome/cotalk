@@ -1,6 +1,6 @@
 // 톡 위젯 (Scriptable) — 사이트 설정 → 위젯 → '스크립트 복사'로 받은 그대로 붙여 넣어 쓰세요.
 // 저장소의 data/widget.json (열쇠로 잠긴 작은 파일)을 받아 이 아이폰 안에서만 풀어서 보여 줘요.
-// 위젯 편집 → Parameter 에 캐릭터 이름을 쓰면 그 캐릭터 (비우면 첫 캐릭터). '노래 이름' 처럼 쓰면 노래만 크게.
+// 위젯 편집 → Parameter: 비우면 여러 캐릭터를 한 번에 · 캐릭터 이름이면 그 캐릭터 · '넘기기'면 새로 그릴 때마다 다음 캐릭터 · '노래 이름'이면 노래만 크게.
 // 열쇠는 처음 한 번 물어보고 아이폰 키체인에만 둬요. GitHub 토큰은 필요 없어요.
 const REPO = '__REPO__';            // 예: 아이디/저장소
 const SITE = '__SITE__';            // 위젯을 누르면 열리는 사이트
@@ -430,6 +430,80 @@ function weather(w, d) {
   });
 }
 
+// ---------------------------------------------------------------- 여러 캐릭터를 한 위젯에 (Parameter 비우거나 '모두')
+async function multi(w, all, fam, k) {
+  const big = fam === 'large' || fam === 'extraLarge';
+  const L = all.chars.slice(0, fam === 'extraLarge' ? 6 : big ? 4 : fam === 'small' ? 3 : 2);
+  const first = L[0] || {};
+  useColors(first.colors); w.backgroundColor = C.bg; paint(w);
+  try { parseCSS(first.css); } catch (e) {}
+  await bgImage(w);
+  const avs = [];
+  for (const c of L) { try { avs.push(await avatar(c, k)); } catch (e) { avs.push(null); } }
+  const link = (c) => SITE.replace(/#.*$/, '') + '#c=' + encodeURIComponent(c.id || '');
+  const round = (i, s) => { if (i && S('avatar')['border-radius'] == null) i.cornerRadius = s / 2; };
+  if (all.offline) w.refreshAfterDate = new Date(Date.now() + 5 * 60000);
+  if (fam === 'small') {                      // 작게: 세 줄 (프사 · 이름 · 하는 일)
+    w.setPadding(12, 12, 12, 12); box(w, 'widget');
+    L.forEach((c, i) => {
+      if (i) w.addSpacer(7);
+      const r = w.addStack(); r.centerAlignContent();
+      if (avs[i]) { round(icon(r, avs[i], 22, null, 'avatar'), 22); r.addSpacer(6); }
+      const t = r.addStack(); t.layoutVertically();
+      txt(t, c.first || c.name || '', 10.5, C.text, 'b', 1, 'name');
+      txt(t, (c.now || {}).doing || '…', 10, C.sub, '', 1, 'doing');
+      r.addSpacer();
+    });
+    w.addSpacer();
+    return w;
+  }
+  if (fam === 'medium') {                     // 중간: 두 칸 나란히
+    w.setPadding(12, 12, 12, 12); box(w, 'widget');
+    const row = w.addStack(); row.layoutHorizontally();
+    L.forEach((c, i) => {
+      if (i) row.addSpacer(8);
+      const n = c.now || {};
+      const col = box(row.addStack(), 'now', { bg: C.bub, border: C.line, radius: 16, pad: [9, 10, 9, 10] });
+      col.layoutVertically(); col.url = link(c);
+      const top = col.addStack(); top.centerAlignContent();
+      if (avs[i]) { round(icon(top, avs[i], 24, null, 'avatar'), 24); top.addSpacer(6); }
+      txt(top, c.first || c.name || '', 12.5, C.text, 'b', 1, 'name'); top.addSpacer();
+      col.addSpacer(6);
+      txt(col, '지금', 9.5, C.acc, 'b', 0, 'now-label');
+      txt(col, n.doing || '아직 몰라요', 12.5, C.text, 'b', 2, 'doing');
+      if (n.think && !hidden('think')) { col.addSpacer(2); txt(col, '“' + n.think + '”', 10.5, C.sub, '', 2, 'think'); }
+      col.addSpacer();
+      const f = col.addStack(); f.centerAlignContent();
+      if (n.miss != null) hearts(f, n.miss); f.addSpacer();
+    });
+    return w;
+  }
+  w.setPadding(14, 14, 14, 14); box(w, 'widget');   // 크게: 한 줄에 한 명씩
+  L.forEach((c, i) => {
+    if (i) w.addSpacer(8);
+    const n = c.now || {};
+    const r = box(w.addStack(), 'now', { bg: C.bub, border: C.line, radius: 16, pad: [9, 11, 9, 11] });
+    r.centerAlignContent(); r.url = link(c);
+    if (avs[i]) { round(icon(r, avs[i], 38, null, 'avatar'), 38); r.addSpacer(10); }
+    const t = r.addStack(); t.layoutVertically();
+    const h = t.addStack(); h.centerAlignContent();
+    txt(h, c.first || c.name || '', 13, C.text, 'b', 1, 'name');
+    if (c.dday > 0 && !hidden('dday')) { h.addSpacer(6); txt(h, 'D+' + c.dday, 9.5, C.acc, 'r', 0, 'dday'); }
+    txt(t, n.doing ? n.doing + (n.place ? ' · ' + n.place : '') : '아직 몰라요', 12, C.text, '', 1, 'doing');
+    if (n.think && !hidden('think')) txt(t, '“' + n.think + '”', 10.5, C.sub, '', 1, 'think');
+    r.addSpacer();
+    if (n.miss != null) { const hs = r.addStack(); hearts(hs, n.miss); }
+  });
+  w.addSpacer();
+  return w;
+}
+function rotate(all) {                      // Parameter '넘기기': 새로 그릴 때마다 다음 캐릭터
+  const L = all.chars, f = fm.joinPath(CACHE, 'rot.txt');
+  let i = 0; try { i = parseInt(fm.readString(f), 10) || 0; } catch (e) {}
+  i = (i + 1) % L.length;
+  try { fm.writeString(f, String(i)); } catch (e) {}
+  return Object.assign({}, L[i], { offline: all.offline });
+}
 async function build() {
   const w = new ListWidget(); WROOT = w; w.backgroundColor = C.bg; paint(w); w.url = SITE;
   w.refreshAfterDate = new Date(Date.now() + 5 * 60000);
@@ -443,7 +517,10 @@ async function build() {
     if (m.indexOf('열쇠') >= 0 && !config.runsInWidget) { try { Keychain.remove(KC); } catch (x) {} }   // 틀린 열쇠는 지우고 다음 ▶︎ 때 다시 물어봄
     txt(w, '불러오지 못했어요\n' + m.slice(0, 60) + (m.indexOf('열쇠') >= 0 ? '\nScriptable에서 ▶︎ 눌러 열쇠를 다시 넣어 주세요' : ''), 12, C.sub); return w;
   }
-  d = pickChar(d);
+  const PARAM = String(args.widgetParameter || '').trim(), many = Array.isArray(d.chars) && d.chars.length > 1;
+  if (many && !fam.startsWith('accessory') && (!PARAM || /^(모두|전체|다|all)$/i.test(PARAM))) return await multi(w, d, fam, k);
+  if (many && /^(넘기기|넘겨|돌아가며|번갈아|순서대로|rotate)$/i.test(PARAM)) { d = rotate(d); w.refreshAfterDate = new Date(Date.now() + 15 * 60000); }
+  else d = pickChar(d);
   useColors(d.colors); w.backgroundColor = C.bg; paint(w);
   try { parseCSS(d.css); } catch (e) {}
   const root = (pad) => { w.setPadding(...pad); box(w, 'widget'); };

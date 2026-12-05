@@ -1172,3 +1172,5 @@ span.rw-av { display: grid; place-items: center; background: #dfe9f1; color: #5d
 
 /* 내 말풍선 번역: 말풍선 글자색에 맞춰 살짝 옅게 (아이메시지 파란 말풍선에서도 보이게) */
 .row.me .bub .tr { color: inherit; opacity: .62; }
+.wg-par { border: 1px solid #e3e6ea; background: #fff; padding: 8px 12px; margin: 8px 0; font-size: 12.5px; line-height: 1.6; }
+.wg-par p { margin: 3px 0; } .wg-par .muted { color: #8a98a3; margin-top: 6px; }

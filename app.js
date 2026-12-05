@@ -2350,7 +2350,12 @@
             '<ol class="wg-steps"><li>App Store에서 <b>Scriptable</b>을 설치해요.</li>' +
             '<li><b>스크립트 복사</b> → Scriptable 열고 오른쪽 위 <b>+</b> → 붙여 넣기 → 위쪽 제목을 눌러 이름을 <b>톡 위젯</b>으로.</li>' +
             '<li><b>열쇠 복사</b> → Scriptable에서 ▶︎로 한 번 실행 → 열쇠 칸에 붙여 넣고 저장. (열쇠는 아이폰 키체인에만 저장돼요)</li>' +
-            '<li>홈 화면을 길게 눌러 <b>+</b> → Scriptable → 크기 고르기 → 추가한 위젯을 길게 눌러 <b>위젯 편집</b> → Script: <b>톡 위젯</b> · Parameter: <b>캐릭터 이름</b> (비우면 첫 캐릭터. 노래만 크게: <b>노래 ' + esc(C('ai_name') || '이름') + '</b>).</li></ol>' +
+            '<li>홈 화면을 길게 눌러 <b>+</b> → Scriptable → 크기 고르기 → 추가한 위젯을 길게 눌러 <b>위젯 편집</b> → Script: <b>톡 위젯</b> · Parameter는 아래처럼.</li></ol>' +
+            '<div class="wg-par"><p><b>비워 두기</b> · 여러 캐릭터를 한 위젯에 (작게 3명 · 중간 2명 · 크게 4명). 누르면 그 캐릭터 방으로</p>' +
+            '<p><b>넘기기</b> · 아이폰이 위젯을 새로 그릴 때마다 다음 캐릭터로</p>' +
+            '<p><b>캐릭터 이름</b> · 그 캐릭터만 크게 (예: ' + esc(C('ai_name') || '하루') + ')</p>' +
+            '<p><b>노래 이름</b> · 그 캐릭터의 오늘의 노래만 (예: 노래 ' + esc(C('ai_name') || '하루') + ')</p>' +
+            '<p class="muted">아이폰 위젯은 안에서 좌우로 밀 수가 없어요. 손으로 넘기고 싶으면 캐릭터마다 위젯을 하나씩 만들어 서로 위에 끌어다 놓으면 <b>스마트 스택</b>이 돼서 위아래로 넘겨져요.</p></div>' +
             '<div class="btns"><button class="btn small primary" id="wgScript">스크립트 복사</button><button class="btn small" id="wgKey">열쇠 복사</button></div>' +
             '<p class="desc">열쇠가 있으면 대화를 볼 수 있으니 복사한 다음엔 다른 데 붙여 넣지 마세요.</p>' +
             wgCharsHTML() + wgColorsHTML() +
