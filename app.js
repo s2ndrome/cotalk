@@ -1034,9 +1034,9 @@
         var b = sheet('', '<div class="prof-card"><img class="prof-av" src="' + esc(avURL || themeImg('profile.png')) + '" alt="">' +
             '<b class="prof-name">' + esc(C('ai_name') || 'AI') + '</b>' +
             '<p class="prof-st">' + (statusText() ? esc(statusText()) : '<span class="muted">상태메시지 없음</span>') + '</p>' +
-            (store.status && store.status.at ? '<small class="prof-at">' + esc(dateLabel(store.status.at.slice(0, 10))) + '에 바꿈</small>' : '') + '</div>' +
+            '</div>' +
             (log.length ? '<p class="dr-head">지난 상태메시지</p><div class="prof-log">' + log.map(function (x) {
-                return '<div><span>' + esc(x.text || '') + '</span><small>' + esc((x.at || '').slice(5, 10).replace('-', '.')) + '</small></div>';
+                return '<div><span>' + esc(x.text || '') + '</span></div>';
             }).join('') + '</div>' : ''));
         var av = $('.prof-av', b); if (av) av.onclick = function () { if (cfg && cfg.ai_photo) { $('#viewer img').src = avURL; $('#viewer').hidden = false; } };
     }
