@@ -920,6 +920,35 @@ def add_translation(cfg, rows):
     return rows
 
 
+def translate_mine(cfg, rows):
+    """내 메시지 번역 → {id: 번역}. 캐릭터 기본 언어로 (한국어 캐릭터면 영어로). 실패해도 답장은 그대로"""
+    if not cfg.get('translate'):
+        return {}
+    lang = str(cfg.get('lang') or 'ko')
+    target = LANGS.get(lang, '영어(English)') if lang != 'ko' else '영어(English)'
+    todo = [r for r in rows if r.get('id') and (r.get('text') or '').strip() and not r.get('tr')
+            and not PHOTO.fullmatch(r['text']) and not CALL.fullmatch(r['text'])
+            and len(re.findall(r'[가-힣]', r['text'])) >= len(re.findall(r'[A-Za-z\u00c0-\u024f\u3040-\u30ff\u4e00-\u9fff]', r['text']))]
+    if not todo:
+        return {}
+    src = json.dumps([r['text'] for r in todo], ensure_ascii=False)
+    prompt = (f"아래 JSON 배열의 메시지들을 각각 자연스러운 {target} 채팅 말투로 번역해. 감정 · 친근함 · 반말 느낌을 살려.\n"
+              "ㅋㅋ · ㅠㅠ 같은 건 그 언어에서 자연스러운 표현(lol, haha 등)으로, 이모티콘은 그대로.\n"
+              f"입력과 같은 개수의 JSON 문자열 배열만 출력해. 다른 말은 쓰지 마.\n\n{src}")
+    out = {}
+    try:
+        res, _ = gemini(models(cfg, 'light'), '너는 번역가야.', prompt, max_tokens=2048, temperature=0.3, think_level='off')
+        m = re.search(r'\[[\s\S]*\]', res or '')
+        arr = json.loads(m.group(0)) if m else []
+        if isinstance(arr, list) and len(arr) == len(todo):
+            for r, t in zip(todo, arr):
+                if isinstance(t, str) and t.strip() and t.strip() != r['text'].strip():
+                    out[r['id']] = t.strip()
+    except (Exception, SystemExit) as e:
+        print(f'[내 메시지 번역 실패] {type(e).__name__}')
+    return out
+
+
 def make_chat(store, cfg):
     upto = store.get('answered_upto') or ''
     pending = [r for r in store['view'] if r['from'] == 'me' and r['at'] > upto]
@@ -985,6 +1014,9 @@ def make_chat(store, cfg):
     rows = [{'id': new_id('a'), 'from': 'ai', 'text': b, 'at': at, 'model': model} for b in stk_keep(bubbles(cfg, text))] if text or not rx else []
     patch = {'chat': add_translation(cfg, rows) if rows else [],
              'answered_upto': max(r['at'] for r in pending)}
+    mine = translate_mine(cfg, pending)
+    if mine:
+        patch['tr_me'] = mine
     if rx:
         patch['react'] = {}
         mine = [r for r in store['chat'] if r.get('from') == 'me'][-30:]
@@ -1448,6 +1480,9 @@ def apply(store, patch):
         for r in store['chat']:
             if r.get('id') == rid:
                 r.setdefault('react', {})['ai'] = v
+    for r in store['chat']:                       # 내 메시지 번역
+        if r.get('id') in (patch.get('tr_me') or {}):
+            r['tr'] = patch['tr_me'][r['id']]
     if patch.get('answered_upto') and patch['answered_upto'] > (store.get('answered_upto') or ''):
         store['answered_upto'] = patch['answered_upto']
     lt = patch.get('letter')

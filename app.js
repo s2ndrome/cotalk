@@ -623,7 +623,7 @@
             vis = '';
         } else if (window.Stk && Stk.is(vis)) { body += Stk.html(vis); vis = '';
         } else if (!me && PHOTO_RE.test(vis)) body += '<div class="pic photo-card"><span class="cam">' + pg('camera') + '</span><span>' + esc(PHOTO_RE.exec(vis)[1]) + '</span></div>';
-        else if (vis && !me && m.tr && C('translate')) body += '<div class="bub txt">' + linkify(vis) + '<span class="tr">' + esc(m.tr) + '</span></div>';   // 번역: 말풍선 안, 원문 밑
+        else if (vis && m.tr && C('translate')) body += '<div class="bub txt">' + linkify(vis) + '<span class="tr">' + esc(m.tr) + '</span></div>';   // 번역: 말풍선 안, 원문 밑
         else if (vis) { var fxn = fxOf(m, vis); body += '<div class="bub txt' + (fxn === 'ink' && !inkShown[m.id] ? ' ink' : '') + '"' + (fxn ? ' data-fx="' + fxn + '" data-fxid="' + esc(m.id) + '"' : '') + '>' + linkify(vis) + (fxn === 'ink' ? '<i class="ink-dust"></i>' : '') + '</div>'; }
         if (m.audio) body += '<div class="bub voice" data-audio="' + esc(m.audio) + '"' + (m._url ? ' data-url="' + m._url + '"' : '') + '><span class="pl">▶</span><span class="wave"></span><span>' + dur(m.dur) + '</span></div>';
         if (!m.img && !m.audio && !vis && !m.call && !cm && !(window.Stk && Stk.is(visible(m.text))) && !m._receipt && !PAY_RE.test(visible(m.text))) body += '<span class="ooc" title="두 번 누르면 원문">OOC</span>';
@@ -1653,7 +1653,7 @@
                 '<input type="number" id="csLenMax" value="' + cv('rp.len_max', 1200) + '" step="50"> <span class="desc">(단위: 글자)</span></div></div>'
                 : row('단답 · 끊어 보내기', { off: '끄기', some: '가끔', often: '자주' }[cv('short_style', 'some')] || '가끔', '', '<select id="csShort" class="cs-select"><option value="off">끄기</option><option value="some">가끔</option><option value="often">자주</option></select>', 'csShortV') +
                   row('말풍선 최대 개수', cv('max_bubbles', 4), '상한일 뿐 매번 이만큼 오진 않아요.', range('csBub', 1, 8, 1, cv('max_bubbles', 4)), 'csBubV')) +
-            (rp ? '' : '<div class="cs-row"><div class="cs-head"><b>영어 번역 보이기</b><input type="checkbox" id="csTr"' + (cv('translate', false) ? ' checked' : '') + '></div><p class="desc">영어로 말하는 캐릭터면 말풍선 밑에 한국어 번역 (다음 답장부터)</p></div>') +
+            (rp ? '' : '<div class="cs-row"><div class="cs-head"><b>번역 보이기</b><input type="checkbox" id="csTr"' + (cv('translate', false) ? ' checked' : '') + '></div><p class="desc">캐릭터 말풍선 밑엔 한국어, 내 말풍선 밑엔 캐릭터 언어로 번역 (다음 답장부터)</p></div>') +
             '<div class="cs-row"><div class="cs-head"><b>웹 검색</b><input type="checkbox" id="csWeb"' + (cv(rp ? 'rp.web' : 'web_search', false) ? ' checked' : '') + '></div><p class="desc">최신 정보를 검색해서 답에 반영 (Gemini만)</p></div>' +
             '<h4 class="cs-sub">단기 기억 설정</h4>' +
             row('최근 대화 기억', cv(rp ? 'rp.history' : 'history', rp ? 20 : 30) + (rp ? '턴' : '개'), '답할 때 최근 대화 원문을 요약 없이 얼마나 볼지', range('csHist', 4, rp ? 60 : 100, 1, cv(rp ? 'rp.history' : 'history', rp ? 20 : 30)), 'csHistV') +
@@ -2201,7 +2201,7 @@
             fld('prompt.examples', '말투 예시', '예시 대화 (선택)', 'area') +
             fld('lang', '기본 언어', '이 캐릭터가 메시지 · 편지 · 행동을 이 언어로 써요 (다음 답장부터). 내가 한국어로 보내도 이 언어로 답해요.', 'sel',
                 { options: [['ko', '한국어'], ['en', '영어 (English)'], ['ja', '일본어 (日本語)'], ['zh', '중국어 (中文)'], ['es', '스페인어 (Español)'], ['fr', '프랑스어 (Français)'], ['de', '독일어 (Deutsch)']] }) +
-            fld('translate', '외국어로 말하면 한국어 번역 보이기', '켜면 다음 답장부터 영어 같은 외국어 말풍선 밑에 작은 회색 글씨로 번역이 나와요. 번역에 AI를 한 번 더 써요.', 'chk') + '</details>');
+            fld('translate', '번역 보이기', '켜면 다음 답장부터 캐릭터의 외국어 말풍선 밑에 한국어 번역이, 내 말풍선 밑에는 캐릭터 언어(한국어 캐릭터면 영어) 번역이 작게 나와요. 내 번역은 답장이 올 때 같이 붙어요. 번역에 AI를 한 번 더 써요.', 'chk') + '</details>');
 
         // 3. 페르소나
         h.push('<details class="card"><summary>페르소나<span class="sum-sub">나에 대해</span></summary>' +
