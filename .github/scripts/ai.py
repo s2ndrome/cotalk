@@ -979,6 +979,30 @@ def add_translation(cfg, rows):
     return rows
 
 
+
+def tr_fields(cfg, d, keys):
+    """번역 쓰는 캐릭터: 위젯에 보일 글(지금 · 한마디 · 노래 한마디)에 한국어 번역 d['tr'] = {키: 번역}. 실패하면 그냥 원문만"""
+    if not cfg.get('translate'):
+        return d
+    todo = [k for k in keys if isinstance(d.get(k), str) and d[k].strip()
+            and len(re.findall(r'[A-Za-z\u00c0-\u024f\u3040-\u30ff\u4e00-\u9fff]', d[k])) > len(re.findall(r'[가-힣]', d[k]))]
+    if not todo:
+        return d
+    src = json.dumps([d[k] for k in todo], ensure_ascii=False)
+    prompt = ("아래 JSON 배열의 짧은 글들을 각각 자연스러운 한국어로 번역해. 말투 · 감정을 살리고, 장소 이름은 한국어로 자연스럽게.\n"
+              f"입력과 같은 개수의 JSON 문자열 배열만 출력해. 다른 말은 쓰지 마.\n\n{src}")
+    try:
+        out, _ = gemini(models(cfg, 'light'), '너는 번역가야.', prompt, max_tokens=1024, temperature=0.3, think_level='off')
+        m = re.search(r'\[[\s\S]*\]', out or '')
+        arr = json.loads(m.group(0)) if m else []
+        if isinstance(arr, list) and len(arr) == len(todo):
+            tr = {k: t.strip() for k, t in zip(todo, arr) if isinstance(t, str) and t.strip() and t.strip() != d[k].strip()}
+            if tr:
+                d['tr'] = tr
+    except (Exception, SystemExit) as e:
+        print(f'[위젯 번역 실패] {type(e).__name__}')
+    return d
+
 def translate_mine(cfg, rows):
     """내 메시지 번역 → {id: 번역}. 캐릭터 기본 언어로 (한국어 캐릭터면 영어로). 실패해도 답장은 그대로"""
     if not cfg.get('translate'):
@@ -1785,6 +1809,7 @@ def make_now(store, cfg):
     except (TypeError, ValueError):
         out['miss'] = None
     out.update(at=stamp(t), next=stamp(t + timedelta(seconds=random.randint(2 * 3600, 4 * 3600))), model=model)
+    tr_fields(cfg, out, ('doing', 'place', 'mood', 'think'))
     return {'now': out}
 
 
@@ -1872,6 +1897,7 @@ def make_song(store, cfg):
         hit = find_song(title, artist) if title and artist else None
         if hit and _norm(hit['title']) not in seen and _norm(title) not in seen:
             hit.update(asked=title, say=clip(re.sub(r'\s+', ' ', regex(cfg, str(d.get('say') or ''))).strip(), 60), day=day, at=stamp(t), model=model)
+            tr_fields(cfg, hit, ('say',))
             return {'song': hit}
         extra = (f"\n\n# 다시\n방금 고른 '{title} — {artist}'은(는) " + ('예전에 추천한 곡이야.' if hit else '검색해도 안 나와 (없는 곡이거나 제목 · 가수 표기가 틀림).') +
                  ' 확실히 실제로 있는 다른 곡으로, 제목과 가수를 정확한 원래 표기로 다시 골라.')
@@ -1911,11 +1937,11 @@ def widget_data(store, cfg):
         'name': str(C(cfg, 'wg_name')).strip() or C(cfg, 'ai_name'), 'first': str(C(cfg, 'wg_name')).strip() or first_name(cfg), 'user': C(cfg, 'user_name'), 'av': cfg.get('ai_photo') or '',
         'status': ((store.get('status') or {}).get('text') or ''),
         'dday': dday, 'since': since,
-        'now': {k: v for k, v in (store.get('now') or {}).items() if k in ('doing', 'place', 'mood', 'think', 'miss', 'at')},
+        'now': {k: v for k, v in (store.get('now') or {}).items() if k in ('doing', 'place', 'mood', 'think', 'miss', 'at', 'tr')},
         'last': [], 'last_at': ai[-1]['at'] if ai else '',      # last: 예전 위젯 스크립트가 안 멈추게
         'talk_at': store['chat'][-1]['at'] if store['chat'] else '',
         'km': km,
-        'song': {k: v for k, v in (store.get('song') or {}).items() if k in ('title', 'artist', 'art', 'url', 'say', 'day')} if (store.get('song') or {}).get('title') else None,
+        'song': {k: v for k, v in (store.get('song') or {}).items() if k in ('title', 'artist', 'art', 'url', 'say', 'day', 'tr')} if (store.get('song') or {}).get('title') else None,
         'weather': wx,
         'letter': {'date': lt, 'line': clip(first, 80)} if lt else None,
         'colors': widget_colors(cfg),

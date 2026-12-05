@@ -283,7 +283,7 @@ function txt(st, s, size, color, w, lines, cls) {
   t.textColor = col(c.color) || color || C.text;
   if (c.opacity != null && num(c.opacity) != null) t.textOpacity = num(c.opacity);
   const ml = num(c['max-lines'] || c['-webkit-line-clamp']); if (ml != null) t.lineLimit = ml; else if (lines) t.lineLimit = lines;
-  if (/^(doing|think|place|name|song-title|song-artist|song-say)$/.test(cls || '')) t.minimumScaleFactor = 0.6;   // 자르기 전에 글씨를 줄임
+  if (/^(doing|think|place|name|tr|song-title|song-artist|song-say)$/.test(cls || '')) t.minimumScaleFactor = 0.6;   // 자르기 전에 글씨를 줄임
   if (c['text-align'] === 'center') t.centerAlignText(); else if (c['text-align'] === 'right') t.rightAlignText();
   return t;
 }
@@ -343,6 +343,8 @@ function hearts(st, v) {                 // 보고 싶은 정도 (하트 5칸)
     if (i < 4) st.addSpacer(2);
   }
 }
+// 번역 쓰는 캐릭터: 원문 밑에 한국어 번역 (작게). CSS .tr 로 꾸미거나 display:none 으로 숨김
+function trLine(st, d, k, size, lines) { const t = (d.tr || {})[k]; if (t) txt(st, t, size, C.sub, '', lines, 'tr'); }
 // 지금 {이름}은(는): 하는 일 · 있는 곳 · 기분 · 속마음 (캐릭터가 2~4시간마다 정함)
 function nowCard(w, d, big) {
   if (hidden('now')) return;
@@ -354,12 +356,13 @@ function nowCard(w, d, big) {
   bx.addSpacer(3);
   if (!n.doing) { txt(bx, '아직 몰라요 (몇 시간 안에 알려 줘요)', 12, C.sub, '', 0, 'doing'); return; }
   txt(bx, n.doing, big ? 15 : 13.5, C.text, 'b', big ? 0 : 2, 'doing');            // 안 자르기: 크게는 줄 제한 없음
-  if (n.place) { bx.addSpacer(2); txt(bx, '📍 ' + n.place, 10.5, C.sub, '', big ? 0 : 1, 'place'); }
-  if (n.think && !hidden('think')) { bx.addSpacer(big ? 5 : 3); txt(bx, '“' + n.think + '”', big ? 12.5 : 11.5, C.text, '', big ? 0 : 3, 'think'); }
+  trLine(bx, n, 'doing', big ? 11.5 : 10.5, big ? 0 : 2);
+  if (n.place) { bx.addSpacer(2); txt(bx, '📍 ' + n.place + ((n.tr || {}).place ? ' (' + n.tr.place + ')' : ''), 10.5, C.sub, '', big ? 0 : 1, 'place'); }
+  if (n.think && !hidden('think')) { bx.addSpacer(big ? 5 : 3); txt(bx, '“' + n.think + '”', big ? 12.5 : 11.5, C.text, '', big ? 0 : 3, 'think'); if (!hidden('think')) trLine(bx, n, 'think', big ? 11 : 10, big ? 0 : 2); }
   if (n.mood || n.miss != null) {
     bx.addSpacer(big ? 6 : 4);
     const f = bx.addStack(); f.centerAlignContent();
-    if (n.mood && !hidden('mood')) { const chip = box(f.addStack(), 'mood', { bg: C.soft, radius: 7, pad: [2, 6, 2, 6] }); txt(chip, n.mood, 9.5, C.sub, '', 0, 'mood'); f.addSpacer(8); }
+    if (n.mood && !hidden('mood')) { const chip = box(f.addStack(), 'mood', { bg: C.soft, radius: 7, pad: [2, 6, 2, 6] }); txt(chip, n.mood + ((n.tr || {}).mood ? ' · ' + n.tr.mood : ''), 9.5, C.sub, '', 0, 'mood'); f.addSpacer(8); }
     if (n.miss != null && !hidden('hearts')) { txt(f, '보고 싶음', 9.5, C.sub, '', 0, 'miss'); f.addSpacer(4); hearts(f, n.miss); }
     f.addSpacer();
   }
@@ -387,7 +390,7 @@ function songCard(w, d, cover, size) {      // size: 's' 한 줄 · 'm' 보통 �
   txt(c2, '오늘의 노래', 9.5, C.acc, 'b', 0, 'song-label');
   txt(c2, g.title, size === 'l' ? 14.5 : 13, C.text, 'b', 1, 'song-title');
   txt(c2, g.artist, 10.5, C.sub, '', 1, 'song-artist');
-  if (g.say && size !== 's' && !hidden('song-say')) { c2.addSpacer(2); txt(c2, '“' + g.say + '”', size === 'l' ? 11.5 : 10.5, C.text, '', size === 'l' ? 2 : 1, 'song-say'); }
+  if (g.say && size !== 's' && !hidden('song-say')) { c2.addSpacer(2); txt(c2, '“' + g.say + '”', size === 'l' ? 11.5 : 10.5, C.text, '', size === 'l' ? 2 : 1, 'song-say'); trLine(c2, g, 'say', 10, size === 'l' ? 2 : 1); }
   bx.addSpacer();
   const sp = SFSymbol.named('play.circle.fill'); sp.applyFont(Font.systemFont(20));
   icon(bx, sp.image, size === 'l' ? 26 : 20, C.acc, 'song-play');
@@ -452,7 +455,7 @@ async function multi(w, all, fam, k) {
       if (avs[i]) { round(icon(r, avs[i], 22, null, 'avatar'), 22); r.addSpacer(6); }
       const t = r.addStack(); t.layoutVertically();
       txt(t, c.first || c.name || '', 10.5, C.text, 'b', 1, 'name');
-      txt(t, (c.now || {}).doing || '…', 10, C.sub, '', 2, 'doing');
+      txt(t, ((c.now || {}).tr || {}).doing || (c.now || {}).doing || '…', 10, C.sub, '', 2, 'doing');
       r.addSpacer();
     });
     w.addSpacer();
@@ -471,7 +474,7 @@ async function multi(w, all, fam, k) {
       txt(top, c.first || c.name || '', 12.5, C.text, 'b', 1, 'name'); top.addSpacer();
       col.addSpacer(6);
       txt(col, '지금', 9.5, C.acc, 'b', 0, 'now-label');
-      txt(col, n.doing || '아직 몰라요', 12.5, C.text, 'b', 3, 'doing');
+      txt(col, n.doing || '아직 몰라요', 12.5, C.text, 'b', 3, 'doing'); trLine(col, n, 'doing', 10, 2);
       if (n.think && !hidden('think')) { col.addSpacer(2); txt(col, '“' + n.think + '”', 10.5, C.sub, '', 3, 'think'); }
       col.addSpacer();
       const f = col.addStack(); f.centerAlignContent();
@@ -495,8 +498,9 @@ async function multi(w, all, fam, k) {
     if (n.miss != null) hearts(h, n.miss);
     t.addSpacer(2);
     txt(t, (n.doing || '아직 몰라요') + (n.place && !roomy ? ' · ' + n.place : ''), 12, C.text, '', few ? 0 : 2, 'doing');
+    if (few) trLine(t, n, 'doing', 10, 0);
     if (n.place && roomy) txt(t, '📍 ' + n.place, 10, C.sub, '', 1, 'place');
-    if (n.think && !hidden('think')) { t.addSpacer(1); txt(t, '“' + n.think + '”', 10.5, C.sub, '', few ? 0 : 2, 'think'); }
+    if (n.think && !hidden('think')) { t.addSpacer(1); txt(t, '“' + n.think + '”', 10.5, C.sub, '', few ? 0 : 2, 'think'); if (few) trLine(t, n, 'think', 9.5, 0); }
     const g = c.song;
     if (g && g.title && !hidden('song')) { t.addSpacer(2); txt(t, '♪ ' + g.title + (g.artist ? ' — ' + g.artist : ''), 10, C.acc, 'b', 1, 'song-title'); }
   });
@@ -544,7 +548,7 @@ async function build() {
     root([14, 14, 14, 14]);
     header(w, d, av, false); w.addSpacer(8);
     txt(w, '지금 ' + josa(d.first || d.name || '', '은', '는'), 10, C.acc, 'b', 0, 'now-label');
-    txt(w, n.doing || '…', 13.5, C.text, 'b', 2, 'doing');
+    txt(w, n.doing || '…', 13.5, C.text, 'b', 2, 'doing'); trLine(w, n, 'doing', 10, 2);
     if (n.think) { w.addSpacer(2); txt(w, '“' + n.think + '”', 11, C.sub, '', 3, 'think'); }
     w.addSpacer();
     const b = w.addStack(); b.centerAlignContent();
