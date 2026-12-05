@@ -2317,6 +2317,7 @@
             icOpt('custom', lsGet('app_icon_180') && lsGet('app_icon_src') !== 'char' ? '내 사진' : '사진 고르기', lsGet('app_icon_src') !== 'char' ? lsGet('app_icon_180') : '') +
             '</div>' + (lsGet('app_icon_180') ? '<button type="button" class="btn small" id="iconRepick" style="margin-top:8px">다른 사진으로 바꾸기</button>' : '') +
             '<input type="file" id="iconIn" accept="image/*" hidden></div></details>');
+        h.push(window.Deco ? Deco.card() : '');
 
         // 10. 이 기기
         h.push('<details class="card"><summary>이 기기</summary>' +
@@ -2344,6 +2345,7 @@
         iosSettings();
         setAvatar();
         bindTheme();
+        if (window.Deco) Deco.bind(toast);
         if ($('#charDel')) $('#charDel').onclick = deleteChar;
         if ($('#statusNow')) $('#statusNow').onclick = statusNow;
     }
@@ -2458,14 +2460,14 @@
     // ---------------------------------------------------------------- 아이폰 설정처럼: 목록 → 눌러서 들어가기 (s2ndrome/t 와 같은 디자인)
     var setPage = null;    // 지금 들어가 있는 항목 이름 (null = 목록)
     var IOS_GROUPS = [['프로필', '캐릭터', '페르소나'], ['프롬프트 · 문체', '로어북', '정규식'],
-                      ['행동', '먼저 연락하기'], ['AI 옵션', '기억', '보관함'], ['테마', '이 기기']];
+                      ['행동', '먼저 연락하기'], ['AI 옵션', '기억', '보관함'], ['테마', '채팅방 꾸미기', '이 기기']];
     var IOS_HEAD = ['캐릭터', '대화', '연락', '데이터', '모든 캐릭터 공통'];
-    var IOS_SHARED = { '테마': 1, '이 기기': 1 };   // 캐릭터와 상관없이 이 기기 전체에 적용되는 항목
+    var IOS_SHARED = { '테마': 1, '채팅방 꾸미기': 1, '이 기기': 1 };   // 캐릭터와 상관없이 이 기기 전체에 적용되는 항목
     var IOS_ICON = {
         '프로필': 'user', '캐릭터': 'chat', '페르소나': 'persona',
         '프롬프트 · 문체': 'pen', '로어북': 'book', '정규식': 'code',
         '행동': 'spark', '보이스톡 · 페이스톡': 'phone', '먼저 연락하기': 'bell',
-        'AI 옵션': 'cpu', '기억': 'folder', '보관함': 'box', '이 기기': 'device', '테마': 'palette'
+        'AI 옵션': 'cpu', '기억': 'folder', '보관함': 'box', '이 기기': 'device', '테마': 'palette', '채팅방 꾸미기': 'image'
     };
     var IOS_REQ = { '프로필': 1, '캐릭터': 1, 'AI 옵션': 1 };   // 처음엔 필수 표시 (cotalk)
     function secName(d) { var s = $('summary', d); return s ? s.firstChild.textContent.trim() : ''; }
