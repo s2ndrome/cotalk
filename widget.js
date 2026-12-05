@@ -1,9 +1,10 @@
 // 톡 위젯 (Scriptable) — 사이트 설정 → 위젯 → '스크립트 복사'로 받은 그대로 붙여 넣어 쓰세요.
 // 저장소의 data/widget.json (열쇠로 잠긴 작은 파일)을 받아 이 아이폰 안에서만 풀어서 보여 줘요.
-// 위젯 편집 → Parameter: 비우면 여러 캐릭터를 한 번에 · 캐릭터 이름이면 그 캐릭터 · '넘기기'면 새로 그릴 때마다 다음 캐릭터 · '노래 이름'이면 노래만 크게.
+// 사이트 → 설정 → 위젯에서 '한 번에 보기'(여러 캐릭터를 한 위젯에) 또는 캐릭터별 '따로따로' 스크립트를 복사해요. 열쇠는 하나로 같이 써요.
 // 열쇠는 처음 한 번 물어보고 아이폰 키체인에만 둬요. GitHub 토큰은 필요 없어요.
 const REPO = '__REPO__';            // 예: 아이디/저장소
 const SITE = '__SITE__';            // 위젯을 누르면 열리는 사이트
+const CHAR = '__CHAR__';            // all = 한 번에 보기 · 캐릭터 id = 그 캐릭터만 (사이트가 넣어 줘요)
 const ACCENT = '#6f97bf';           // 포인트 색 (바꿔도 돼요)
 
 const KC = 'talkw_key_' + REPO;
@@ -151,10 +152,11 @@ async function loadData(k) {
     throw e;
   }
 }
-function pickChar(all) {          // 여러 캐릭터 중 Parameter 에 쓴 이름
+function pickChar(all) {          // Parameter 에 쓴 이름 → 없으면 이 스크립트의 캐릭터 → 첫 캐릭터
   if (!all || !Array.isArray(all.chars)) return all || {};
   const L = all.chars, p = String(args.widgetParameter || '').replace(/노래|song/ig, '').trim();
-  const hit = p && (L.find((c) => [c.name, c.first, c.id].some((x) => x && x === p)) || L.find((c) => [c.name, c.first].some((x) => x && (p.indexOf(x) >= 0 || x.indexOf(p) >= 0))));
+  let hit = p && (L.find((c) => [c.name, c.first, c.id].some((x) => x && x === p)) || L.find((c) => [c.name, c.first].some((x) => x && (p.indexOf(x) >= 0 || x.indexOf(p) >= 0))));
+  if (!hit) hit = L.find((c) => c.id === CHAR);
   return Object.assign({}, hit || L[0] || {}, { offline: all.offline });
 }
 async function avatar(d, k) {
@@ -497,13 +499,6 @@ async function multi(w, all, fam, k) {
   w.addSpacer();
   return w;
 }
-function rotate(all) {                      // Parameter '넘기기': 새로 그릴 때마다 다음 캐릭터
-  const L = all.chars, f = fm.joinPath(CACHE, 'rot.txt');
-  let i = 0; try { i = parseInt(fm.readString(f), 10) || 0; } catch (e) {}
-  i = (i + 1) % L.length;
-  try { fm.writeString(f, String(i)); } catch (e) {}
-  return Object.assign({}, L[i], { offline: all.offline });
-}
 async function build() {
   const w = new ListWidget(); WROOT = w; w.backgroundColor = C.bg; paint(w); w.url = SITE;
   w.refreshAfterDate = new Date(Date.now() + 5 * 60000);
@@ -517,10 +512,11 @@ async function build() {
     if (m.indexOf('열쇠') >= 0 && !config.runsInWidget) { try { Keychain.remove(KC); } catch (x) {} }   // 틀린 열쇠는 지우고 다음 ▶︎ 때 다시 물어봄
     txt(w, '불러오지 못했어요\n' + m.slice(0, 60) + (m.indexOf('열쇠') >= 0 ? '\nScriptable에서 ▶︎ 눌러 열쇠를 다시 넣어 주세요' : ''), 12, C.sub); return w;
   }
-  const PARAM = String(args.widgetParameter || '').trim(), many = Array.isArray(d.chars) && d.chars.length > 1;
-  if (many && !fam.startsWith('accessory') && (!PARAM || /^(모두|전체|다|all)$/i.test(PARAM))) return await multi(w, d, fam, k);
-  if (many && /^(넘기기|넘겨|돌아가며|번갈아|순서대로|rotate)$/i.test(PARAM)) { d = rotate(d); w.refreshAfterDate = new Date(Date.now() + 15 * 60000); }
-  else d = pickChar(d);
+  const PARAM = String(args.widgetParameter || '').replace(/노래|song/ig, '').trim();
+  const allMode = /^(모두|전체|all)$/i.test(PARAM) || (!PARAM && CHAR === 'all');      // '한 번에 보기' 스크립트
+  if (allMode && Array.isArray(d.chars) && d.chars.length > 1 && !fam.startsWith('accessory') && !/노래|song/i.test(args.widgetParameter || '')) return await multi(w, d, fam, k);
+  d = pickChar(d);
+  if (d.id) w.url = SITE.replace(/#.*$/, '') + '#c=' + encodeURIComponent(d.id);
   useColors(d.colors); w.backgroundColor = C.bg; paint(w);
   try { parseCSS(d.css); } catch (e) {}
   const root = (pad) => { w.setPadding(...pad); box(w, 'widget'); };
@@ -579,7 +575,7 @@ async function selfUpdate() {
     const r = new Request(base + 'widget.js?t=' + Date.now()); r.timeoutInterval = 10;
     let src = await r.loadString();
     if (src.indexOf('async function build()') < 0) return;
-    src = src.replace("'__REPO__'", JSON.stringify(REPO)).replace("'__SITE__'", JSON.stringify(SITE)).replace("const ACCENT = '#6f97bf';", 'const ACCENT = ' + JSON.stringify(ACCENT === '#e58fa6' ? '#6f97bf' : ACCENT) + ';');
+    src = src.replace("'__CHAR__'", JSON.stringify(CHAR)).replace("'__REPO__'", JSON.stringify(REPO)).replace("'__SITE__'", JSON.stringify(SITE)).replace("const ACCENT = '#6f97bf';", 'const ACCENT = ' + JSON.stringify(ACCENT === '#e58fa6' ? '#6f97bf' : ACCENT) + ';');
     const me = module.filename, files = me && me.indexOf('iCloud') >= 0 || FileManager.iCloud().fileExists(me) ? FileManager.iCloud() : FileManager.local();
     if (me && files.readString(me) !== src) files.writeString(me, src);
   } catch (e) {}

@@ -1174,3 +1174,4 @@ span.rw-av { display: grid; place-items: center; background: #dfe9f1; color: #5d
 .row.me .bub .tr { color: inherit; opacity: .62; }
 .wg-par { border: 1px solid #e3e6ea; background: #fff; padding: 8px 12px; margin: 8px 0; font-size: 12.5px; line-height: 1.6; }
 .wg-par p { margin: 3px 0; } .wg-par .muted { color: #8a98a3; margin-top: 6px; }
+.wg-opt .wg-o { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid #e3e6ea; background: #fff; margin: 10px 0 6px; }
