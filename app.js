@@ -573,11 +573,25 @@
         var day = d === today ? '오늘' : d === y ? '어제' : +d.slice(5, 7) + '월 ' + +d.slice(8, 10) + '일 (' + WEEK[new Date(d + 'T12:00:00').getDay()] + ')';
         return day + ' ' + timeLabel(at);
     }
+    // 아이메시지: '1' 대신 마지막으로 보낸 메시지 밑에 '전달됨' / '읽음 오후 7:42' (답장이 오면 사라짐)
+    function imsgReceipt(list) {
+        if (!isImsg()) return null;
+        for (var j = list.length - 1; j >= 0; j--) {
+            var x = list[j];
+            if (x.from !== 'me') { if (x._receipt || (x.from === 'ai' && oocOnly(x.text))) continue; return null; }
+            if (x._receipt || oocOnly(x.text)) continue;
+            var read = x.at <= (store.answered_upto || '') || (readMark && x.at <= readMark);
+            var t = read && readMark && readMark >= x.at ? timeLabel(readMark) : '';
+            return { i: j, html: '<div class="imsg-read">' + (read ? '<b>읽음</b>' + (t ? ' ' + esc(t) : '') : '전달됨') + '</div>' };
+        }
+        return null;
+    }
     function renderChat(keep) {
         var box = $('#msgs'); if (!box) return;
         var list = withReceipts(allMsgs()), start = Math.max(0, list.length - shown), html = [];
         var retryId = failed && !running ? lastPendingMine(list) : null;
         if (start > 0) html.push('<div class="more-top">위로 올리면 이전 대화</div>');
+        var imR = imsgReceipt(list);
         var im = document.documentElement.dataset.theme === 'imessage';
         for (var i = start; i < list.length; i++) {
             var m = list[i], prev = list[i - 1], next = list[i + 1];
@@ -591,6 +605,7 @@
             var row = rowHTML(m, first, last, m.id === retryId);
             if (!next || next.from !== m.from) row = row.replace('class="row ', 'class="row tail ');   // 묶음 마지막 = 꼬리
             html.push(row);
+            if (imR && imR.i === i) html.push(imR.html);
         }
         if (aiTyping(list)) html.push('<div class="row ai first tail typing"><img class="av" data-ai src="' + esc(avURL) + '" alt=""><div class="col"><div class="name">' + esc(C('ai_name') || 'AI') + '</div><div class="line"><div class="bub"><span class="dots"><i></i><i></i><i></i></span></div></div></div></div>');
         var oldH = box.scrollHeight, oldTop = box.scrollTop;
@@ -628,7 +643,7 @@
         if (m.audio) body += '<div class="bub voice" data-audio="' + esc(m.audio) + '"' + (m._url ? ' data-url="' + m._url + '"' : '') + '><span class="pl">▶</span><span class="wave"></span><span>' + dur(m.dur) + '</span></div>';
         if (!m.img && !m.audio && !vis && !m.call && !cm && !(window.Stk && Stk.is(visible(m.text))) && !m._receipt && !PAY_RE.test(visible(m.text))) body += '<span class="ooc" title="두 번 누르면 원문">OOC</span>';
         var unread = me && !m._receipt && m.at > (store.answered_upto || '') && m.at > readMark && !oocOnly(m.text);
-        var meta = '<span class="meta">' + (unread ? '<span class="one">1</span>' : '') + (m.fav ? '<span class="fav">♥</span>' : '') +
+        var meta = '<span class="meta">' + (unread && !isImsg() ? '<span class="one">1</span>' : '') + (m.fav ? '<span class="fav">♥</span>' : '') +
             (last ? '<span>' + timeLabel(m.at) + '</span>' : '') + '</span>';
         if (retry) meta = '<button class="retry" data-retry title="다시 요청">↻</button>' + meta;
         var cls = 'row ' + (me ? 'me' : 'ai') + (first ? ' first' : '') + (picked && picked[m.id] ? ' picked' : '');
