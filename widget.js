@@ -480,23 +480,28 @@ async function multi(w, all, fam, k) {
     });
     return w;
   }
-  w.setPadding(14, 14, 14, 14); box(w, 'widget');   // 크게: 한 줄에 한 명씩
+  w.setPadding(14, 14, 14, 14); box(w, 'widget');   // 크게: 한 명씩 카드 (자리 남으면 두 줄 · 노래까지)
+  const few = L.length <= 3, roomy = L.length <= 2;
   L.forEach((c, i) => {
-    if (i) w.addSpacer(8);
+    if (i) w.addSpacer();                         // 남는 공간은 카드 사이로 고르게
     const n = c.now || {};
-    const r = box(w.addStack(), 'now', { bg: C.bub, border: C.line, radius: 16, pad: [9, 11, 9, 11] });
+    const r = box(w.addStack(), 'now', { bg: C.bub, border: C.line, radius: 16, pad: few ? [11, 12, 11, 12] : [8, 11, 8, 11] });
     r.centerAlignContent(); r.url = link(c);
-    if (avs[i]) { round(icon(r, avs[i], 38, null, 'avatar'), 38); r.addSpacer(10); }
+    if (avs[i]) { round(icon(r, avs[i], few ? 44 : 36, null, 'avatar'), few ? 44 : 36); r.addSpacer(10); }
     const t = r.addStack(); t.layoutVertically();
     const h = t.addStack(); h.centerAlignContent();
     txt(h, c.first || c.name || '', 13, C.text, 'b', 1, 'name');
     if (c.dday > 0 && !hidden('dday')) { h.addSpacer(6); txt(h, 'D+' + c.dday, 9.5, C.acc, 'r', 0, 'dday'); }
-    txt(t, n.doing ? n.doing + (n.place ? ' · ' + n.place : '') : '아직 몰라요', 12, C.text, '', 1, 'doing');
-    if (n.think && !hidden('think')) txt(t, '“' + n.think + '”', 10.5, C.sub, '', 1, 'think');
-    r.addSpacer();
-    if (n.miss != null) { const hs = r.addStack(); hearts(hs, n.miss); }
+    h.addSpacer();
+    if (n.miss != null) hearts(h, n.miss);
+    t.addSpacer(2);
+    txt(t, (n.doing || '아직 몰라요') + (n.place && !roomy ? ' · ' + n.place : ''), 12, C.text, '', few ? 2 : 1, 'doing');
+    if (n.place && roomy) txt(t, '📍 ' + n.place, 10, C.sub, '', 1, 'place');
+    if (n.think && !hidden('think')) { t.addSpacer(1); txt(t, '“' + n.think + '”', 10.5, C.sub, '', roomy ? 2 : 1, 'think'); }
+    const g = c.song;
+    if (g && g.title && !hidden('song')) { t.addSpacer(2); txt(t, '♪ ' + g.title + (g.artist ? ' — ' + g.artist : ''), 10, C.acc, 'b', 1, 'song-title'); }
   });
-  w.addSpacer();
+  if (L.length < 2) w.addSpacer();
   return w;
 }
 async function build() {
