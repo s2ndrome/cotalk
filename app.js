@@ -329,6 +329,9 @@
 
     // ---------------------------------------------------------------- 탭
     var tab = 'chat';
+    function saveView() { try { sessionStorage.setItem('view', JSON.stringify({ tab: tab, page: tab === 'settings' ? setPage : null })); } catch (e) {} }
+    function lastView() { try { return JSON.parse(sessionStorage.getItem('view') || 'null'); } catch (e) { return null; } }
+    var restorePage = null;
     function show(name) {
         tab = name;
         ['setup', 'rooms', 'chat', 'rp', 'letters', 'letterView', 'settings'].forEach(function (v) { $('#' + v).hidden = true; });
@@ -343,7 +346,8 @@
         $$('.char-pick').forEach(function (b) { b.hidden = charList.length < 2; b.textContent = (C('ai_name') || 'AI') + ' ▾'; });
         if (name === 'rp') { renderRp(); rpBottom(); rpFirst(); }
         if (name === 'letters') renderLetters();
-        if (name === 'settings') { setPage = null; renderSettings(); }
+        if (name === 'settings') { setPage = restorePage || null; restorePage = null; renderSettings(); }
+        saveView();
     }
     $$('#tabs button').forEach(function (b) {
         b.onclick = function () {
@@ -498,9 +502,13 @@
         } catch (e) { if (!quiet) fail(e); }
     }
     async function enter(fresh) {
+        var sv;
         try { await loadAll(); } catch (e) { return fail(e); }
         header();
         if (fresh || !cfgExists) { show('settings'); toast('먼저 이름·캐릭터·모델을 저장해 주세요', 3000); }
+        else if (!/[#&]c=/.test(location.hash) && (sv = lastView()) && sv.tab && ['rooms', 'chat', 'rp', 'letters', 'settings'].indexOf(sv.tab === 'letterView' ? 'letters' : sv.tab) >= 0) {   // 새로고침하면 보던 화면 그대로
+            restorePage = sv.page || null; show(sv.tab === 'letterView' ? 'letters' : sv.tab); if (sv.tab === 'chat' || sv.tab === 'rooms') firstMessage();
+        }
         else if (charList.length > 1 && !/[#&]c=/.test(location.hash)) { show('rooms'); firstMessage(); }
         else { show('chat'); firstMessage(); }
         if (location.hash) history.replaceState(null, '', location.pathname + location.search);
@@ -2539,8 +2547,10 @@
         if (!root) return;
         var Q = function () { var b = document.createElement('button'); b.type = 'button'; b.className = 'hint-q'; b.textContent = '?'; b.setAttribute('aria-label', '설명 보기'); return b; };
         var groups = [];
+        $$(':scope > .note', root).forEach(function (n) { n.classList.add('root-note'); root.appendChild(n); });   // 공통 안내는 설정 첫 화면 맨 아래에만
         $$('.desc, .wg-steps, .note', root).forEach(function (el) {
-            if (el.id || el.closest('.dc-help, .dc-prev, .modal, .hint-skip') || el.querySelector('input, select, textarea, button')) return;
+            if (el.id || el.classList.contains('root-note') || el.closest('.dc-help, .dc-prev, .modal, .hint-skip') || el.querySelector('input, select, textarea, button')) return;
+            if (!el.querySelector('br, li, p, ol, ul') && el.textContent.trim().length <= 70) return;     // 1~2줄 짜리는 그냥 보이게
             var box = el.closest('.fld') || el.closest('details') || el.parentNode;
             var g = groups.find(function (x) { return x.box === box; });
             if (!g) { g = { box: box, els: [] }; groups.push(g); }
@@ -2622,6 +2632,7 @@
         markDirtySecs();
     }
     function openSetPage(name, keepScroll) {
+        setTimeout(saveView, 0);
         var body = $('#setBody'), found = null;
         $$('#setBody > details.ios-page').forEach(function (d) {
             var on = !!name && d.dataset.page === name;
@@ -2631,7 +2642,7 @@
         });
         setPage = found ? name : null;
         $('#iosList').hidden = !!found;
-        body.classList.toggle('show-note', !!found && ['캐릭터', '페르소나', '프롬프트 · 문체', '로어북', '행동', '먼저 연락하기'].indexOf(name) >= 0);
+        body.classList.toggle('show-note', !found);      // 공통 안내는 첫 화면 맨 아래에만
         $('#setBack').hidden = !found;
         $('#setTitle').textContent = found ? name : '설정';
         var sf = $('#setFor'); if (sf) { sf.hidden = !found; sf.textContent = IOS_SHARED[name] ? '모든 캐릭터 공통' : (C('ai_name') || '이 캐릭터') + ' 전용'; }
