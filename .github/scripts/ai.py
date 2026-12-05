@@ -633,20 +633,23 @@ REACT_SET = {False: '하트 / 좋아요 / 체크 / 웃겨요 / 놀라워요 / �
              True: '하트 / 좋아요 / 싫어요 / 하하 / 강조 / 물음표 중 하나, 또는 이모지 하나 (예: [반응: 🥹])'}
 IMSG = [False]
 PAY_ON = [True]                 # 아이메시지 테마면 사이트가 nopay 를 보냄 → 송금 안 씀
-# ---------------------------------------------------------------- 이모티콘 (사이트에서 올린 PNG · 이름은 내가 정함 · 모든 캐릭터 공통)
+# ---------------------------------------------------------------- 이모티콘 (사이트에서 올린 PNG · 이름은 내가 정함 · 캐릭터마다 따로)
 STK = re.compile(r'\[\s*이모티콘\s*[:：]\s*([^\]]+?)\s*\]')
-STICKERS = 'data/stickers.json'
-_STK = []
+_STK = {}
+
+
+def stickers_path():
+    return 'data/stickers.json' if CHAR == 'main' else f'data/chars/{CHAR}/stickers.json'
 
 
 def sticker_names():
-    if not _STK:
+    if CHAR not in _STK:
         try:
-            d = load(STICKERS, None) or {}
+            d = load(stickers_path(), None) or {}
         except Exception:
             d = {}
-        _STK.append([str(x.get('name') or '').strip() for x in (d.get('list') or []) if isinstance(x, dict) and str(x.get('name') or '').strip()])
-    return _STK[0]
+        _STK[CHAR] = [str(x.get('name') or '').strip() for x in (d.get('list') or []) if isinstance(x, dict) and str(x.get('name') or '').strip()]
+    return _STK[CHAR]
 
 
 def sticker_rule():

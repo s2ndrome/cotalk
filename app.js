@@ -705,7 +705,9 @@
     });
     // 전송 버튼을 눌러도 입력창 포커스 유지 (키보드가 내려가며 화면이 밀려 탭이 빗나가는 것 방지)
     $('#btnSend').addEventListener('mousedown', function (e) { e.preventDefault(); });
-    if (window.Stk) Stk.init({                              // 😊 → 이모티콘 고르기 → 한 번 더 눌러 보내기
+    if (window.Stk) Stk.init({
+        path: function () { return CUR === 'main' ? 'data/stickers.json' : 'data/chars/' + CUR + '/stickers.json'; },
+        scope: '이 캐릭터만 쓰는 이모티콘이에요 (캐릭터마다 따로). ',                              // 😊 → 이모티콘 고르기 → 한 번 더 눌러 보내기
         send: function (text) { save({ id: uid('m'), from: 'me', text: text, at: stamp() }); },
         toast: function (t) { toast(t, 2500); }, fail: fail,
         confirm: function (msg, go) { confirmBox(msg, '지우기', true).then(function (ok) { if (ok) go(); }); },
@@ -1361,6 +1363,7 @@
         if (tab === 'settings' && dirty() && !(await confirmBox('저장하지 않은 설정이 있어요. 다른 캐릭터로 바꿀까요?', '바꾸기'))) return false;
         charMeta[CUR] = { name: C('ai_name') || 'AI', av: cfg && cfg.ai_photo ? avURL : '', photo: cfg && cfg.ai_photo, last: roomLast(allMsgs()), unread: unreadN(), status: statusText() };   // 떠나는 방 요약
         setPaths(id); lsSet('cur_char', id);
+        if (window.Stk) Stk.load();          // 이모티콘도 캐릭터마다
         store = STORE0(); cfg = {}; cfgExists = false; draft = null; orig = null; hidden = {}; local = []; failed = false; readMark = ''; shown = 200; setPage = null;
         try {
             var r = await Promise.all([Core.readJSON(CONFIG, null), Core.readJSON(CHAT, STORE0())]);
@@ -2601,7 +2604,7 @@
     var IOS_GROUPS = [['프로필', '캐릭터', '페르소나'], ['프롬프트 · 문체', '로어북', '정규식', '이모티콘'],
                       ['행동', '먼저 연락하기', '위젯'], ['AI 옵션', '기억', '보관함'], ['테마', '채팅방 꾸미기', '이 기기']];
     var IOS_HEAD = ['캐릭터', '대화', '연락', '데이터', '모든 캐릭터 공통'];
-    var IOS_SHARED = { '이모티콘': 1, '테마': 1, '채팅방 꾸미기': 1, '이 기기': 1 };   // 캐릭터와 상관없이 이 기기 전체에 적용되는 항목
+    var IOS_SHARED = { '테마': 1, '채팅방 꾸미기': 1, '이 기기': 1 };   // 캐릭터와 상관없이 이 기기 전체에 적용되는 항목
     var IOS_ICON = {
         '프로필': 'user', '캐릭터': 'chat', '페르소나': 'persona',
         '프롬프트 · 문체': 'pen', '로어북': 'book', '정규식': 'code',
