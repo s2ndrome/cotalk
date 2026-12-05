@@ -968,7 +968,7 @@ def make_chat(store, cfg):
     target = bubble_target(cfg, pending)
     turns = chat_turns(store, cfg, int(C(cfg, 'history')), pending)
     # 대화 자체는 주고받기로 넘기고, 상황·기억·쓰는 법은 시스템 쪽 뒷부분(매번 바뀌는 곳)에
-    prompt = (fix_josa(f"# 지금\n{date_label(day)} {t.strftime('%H:%M')}. 너는 {C(cfg, 'ai_name')}이고, 지금 {u}와(과) 카톡 중이야. 마지막에 온 {u}의 메시지에 이어서 답장해.\n\n") + weather_block(cfg) +
+    prompt = (fix_josa(f"# 지금\n{date_label(day)} {t.strftime('%H:%M')}. 너는 {C(cfg, 'ai_name')}이고, 지금 {u}와(과) 카톡 중이야. 마지막에 온 {u}의 메시지에 이어서 답장해.\n\n") + weather_block(cfg) + couple_block(store, cfg) +
               f"# 기억 (지금까지 알게 된 것)\n{memory(store)}\n\n"
               f"# 최근 편지\n{clip((store['letters'].get(max(store['letters'] or [''])) or {}).get('body'), 400) or '(없음)'}\n\n"
               f"{recent_rp(store, cfg)}"
@@ -1637,6 +1637,33 @@ def weather_block(cfg, hint='말할 거리가 없을 때 억지로 꺼내지 말
 
 
 
+
+def couple_block(store, cfg):
+    """홈 화면 위젯 = 둘이 같이 쓰는 커플 앱. 캐릭터는 위젯 내용을 자기가 직접 올린 상태로 알고 있음"""
+    n, s = store.get('now') or {}, store.get('song') or {}
+    if not (n.get('doing') or s.get('title') or C(cfg, 'now_auto') or C(cfg, 'song_auto')):
+        return ''
+    since = str(C(cfg, 'anniv')).strip() or (store['chat'][0]['at'][:10] if store['chat'] else '')
+    try:
+        dday = (now().date() - datetime.strptime(since, '%Y-%m-%d').date()).days + 1
+    except ValueError:
+        dday = 0
+    lines = []
+    if n.get('doing'):
+        lines.append('- 지금 상태: ' + n['doing'] + (f" · {n['place']}" if n.get('place') else '') + (f" · 기분 {n['mood']}" if n.get('mood') else ''))
+    if n.get('think'):
+        lines.append(f"- 한마디: “{n['think']}”")
+    if n.get('miss') is not None:
+        lines.append(f"- 보고 싶은 정도: {n['miss']}/100 (하트로 보임)")
+    if s.get('title'):
+        lines.append(f"- 오늘의 노래: {s['title']} — {s.get('artist', '')}" + (f" (“{s['say']}”)" if s.get('say') else ''))
+    if dday > 0:
+        lines.append(f'- 만난 지 D+{dday}')
+    head = ('# 커플 앱\n{ai}와(과) {user}은(는) 커플 앱을 같이 써. {user}의 휴대폰 홈 화면 위젯에 {ai}이(가) 올린 지금 상태 · 한마디 · 보고 싶은 정도 · 오늘의 노래, '
+            '만난 날(D+), 둘의 날씨와 거리가 떠. 위젯 내용은 {ai}이(가) 커플 앱에 직접 올린 거라고 알고 있어. '
+            '대화와 어긋나지 않게 하고, 어울릴 때만 가끔 자연스럽게 꺼내 (예: 위젯 봤어? · 노래 바꿔놨는데 들어봤어?). 매번 말하지는 마.')
+    return names(cfg, head) + ('\n지금 위젯에 보이는 것:\n' + '\n'.join(lines) if lines else '') + '\n\n'
+
 def first_name(cfg):
     """위젯에 부를 이름: 실제 이름이 성+이름(3글자 한글)이면 이름만 (성유진 → 유진)"""
     n = str(C(cfg, 'ai_real_name')).strip()
@@ -1646,7 +1673,7 @@ def first_name(cfg):
 
 
 
-NOW_RULE = ('지금 이 순간 {ai}의 모습을 정해. 아무렇게나 지어내지 말고 반드시 아래를 근거로:\n'
+NOW_RULE = ('지금 이 순간 {ai}의 모습을 정해. 이건 {ai}이(가) 둘이 쓰는 커플 앱에 올리는 지금 상태야 ({user}의 홈 화면 위젯에 그대로 보임 · think 는 {user}이(가) 보는 한마디). 아무렇게나 지어내지 말고 반드시 아래를 근거로:\n'
             '1) {ai}의 성격 · 직업 · 생활 (캐릭터 설정 그대로)\n'
             '2) 지금 시각 · 요일 · 실제 날씨 (새벽엔 자거나 뒤척이고, 출근 시간엔 출근길, 주말엔 주말답게)\n'
             '3) 최근 대화 흐름 · {user}와(과)의 지금 분위기 · 대화에 나온 계획\n'
@@ -1698,7 +1725,7 @@ def make_now(store, cfg):
 
 
 # ---------------------------------------------------------------- 위젯: 오늘의 노래 (캐릭터가 하루 한 곡. 실제로 있는 곡인지 검색해서 확인)
-SONG_RULE = ('오늘 {ai}이(가) {user}에게 노래 한 곡을 추천해. 반드시 실제로 발매된 곡이어야 해 (지어내면 절대 안 됨).\n'
+SONG_RULE = ('오늘 {ai}이(가) 커플 앱의 \'오늘의 노래\'에 올려 {user}에게 노래 한 곡을 추천해 ({user}의 홈 화면 위젯에 보임). 반드시 실제로 발매된 곡이어야 해 (지어내면 절대 안 됨).\n'
              '- 근거: {ai}의 성격 · 취향 (캐릭터 설정), 오늘 날짜 · 요일 · 날씨, 최근 대화 분위기 · {user}의 요즘 상태\n'
              '- 예전에 추천한 곡 · 같은 가수는 피해. 너무 뻔한 히트곡만 고르지 말고 {ai}다운 선곡으로.\n'
              '아래 JSON 한 줄만 써 (설명 · 코드블록 없이):\n'
