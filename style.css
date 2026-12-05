@@ -1078,3 +1078,27 @@ span.rw-av { display: grid; place-items: center; background: #dfe9f1; color: #5d
 .dc-help td { padding: 5px 4px; border-bottom: 1px solid rgba(0,0,0,.06); vertical-align: top; }
 .dc-help td:first-child { white-space: nowrap; }
 .dc-help code, .card .desc code { font: 11.5px ui-monospace, Menlo, monospace; background: rgba(0,0,0,.05); padding: 1px 4px; border-radius: 4px; }
+
+/* 위젯 설정 */
+.st-state { background: #f2f2f7; border-radius: 12px; padding: 10px 12px; margin: 4px 0 8px; }
+.st-state b { display: block; font-size: 14px; font-weight: 600; color: #111827; }
+.st-state small { display: block; font-size: 11.5px; color: #8e8e93; margin-top: 2px; }
+.wg-steps { margin: 6px 0 10px; padding-left: 20px; font-size: 12.5px; line-height: 1.55; color: #3c3c43; }
+.wg-steps li { margin: 3px 0; }
+/* 위젯 색 꾸미기 */
+.wg-presets { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 10px; }
+.wg-pre { display: inline-flex; align-items: center; gap: 6px; border: 1px solid rgba(0,0,0,.08); background: #fff; border-radius: 999px; padding: 4px 10px 4px 4px; font-size: 12.5px; color: #333; }
+.wg-pre i { width: 18px; height: 18px; border-radius: 50%; border: 1px solid rgba(0,0,0,.08); }
+.wg-prev { border-radius: 18px; padding: 12px; margin-bottom: 10px; background: linear-gradient(var(--w-bg), var(--w-bg2)); border: 1px solid rgba(0,0,0,.06); }
+.wp-card { position: relative; display: flex; flex-direction: column; gap: 2px; background: var(--w-card); border: 1px solid var(--w-line); border-radius: 14px; padding: 9px 12px; }
+.wp-acc { color: var(--w-acc); font-size: 11px; }
+.wp-t { color: var(--w-text); font-size: 14px; font-weight: 600; }
+.wp-s { color: var(--w-sub); font-size: 11.5px; }
+.wp-chip { position: absolute; right: 10px; top: 9px; background: var(--w-line); color: var(--w-acc); font-size: 10.5px; font-weight: 700; border-radius: 8px; padding: 2px 7px; }
+.wg-cols { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 6px; margin-bottom: 8px; }
+.wg-col { display: flex; align-items: center; gap: 8px; font-size: 13px; padding: 4px; }
+.wg-col input[type=color] { -webkit-appearance: none; appearance: none; width: 30px; height: 30px; border: 1px solid rgba(0,0,0,.12); border-radius: 50%; padding: 0; background: none; flex: none; }
+.wg-col input[type=color]::-webkit-color-swatch-wrapper { padding: 0; }
+.wg-col input[type=color]::-webkit-color-swatch { border: 0; border-radius: 50%; }
+
+#f_wcss { font: 12.5px/1.5 ui-monospace, Menlo, monospace; min-height: 140px; white-space: pre; }

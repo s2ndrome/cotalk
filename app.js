@@ -28,6 +28,7 @@
 
     var DEF = {
         ai_name: '', user_name: '', ai_photo: '', timezone: deviceTZ(),
+        ai_real_name: '', now_auto: true, song_auto: true, loc_auto: false, weather_ai: '', weather_user: '', anniv: '',
         prompt: { main: '', character: '', scenario: '', first: '', user: '', style: '', examples: '', rules: '', format: '', note: '',
                   chat: '', letter: '', reply: '', photo: '', nudge: '' },
         lorebook: [], regex: [],
@@ -1364,7 +1365,7 @@
     }
     // 새 캐릭터: 지금 캐릭터의 AI 설정 · 페르소나는 가져오고 캐릭터 내용은 비움
     var CHAR_ONLY = ['ai_name', 'ai_photo', 'prompt.character', 'prompt.scenario', 'prompt.first', 'prompt.examples', 'lorebook', 'regex', 'rp.first', 'rp.user_note',
-                     'eleven_agent', 'eleven_voice', 'call_note', 'call_first_out', 'call_first_in'];
+                     'eleven_agent', 'eleven_voice', 'call_note', 'call_first_out', 'call_first_in', 'ai_real_name', 'weather_ai', 'anniv'];
     async function newChar() {
         if (charBusy()) return toast('답장을 받는 중이에요. 조금 뒤에 해 주세요', 2500);
         var v = await modal('<p><b>새 캐릭터</b></p><p class="desc">대화 · 기억 · 편지 · 행동은 캐릭터마다 따로예요.</p>' +
@@ -2319,6 +2320,29 @@
             '<input type="file" id="iconIn" accept="image/*" hidden></div></details>');
         h.push(window.Deco ? Deco.card() : '');
 
+        // 위젯 (Scriptable) — 캐릭터마다
+        h.push('<details class="card"><summary>위젯<span class="sum-sub">홈 화면 · 잠금 화면 (Scriptable)</span></summary>' +
+            '<p class="desc">아이폰 홈 화면에 캐릭터의 <b>지금</b>(하는 일 · 있는 곳 · 기분 · 속마음 · 보고 싶은 정도) · 오늘의 노래 · 둘의 날씨와 거리 · 만난 지 며칠째를 띄워요. 아이폰이 알아서 새로 고쳐요. 색 · CSS · 이름 · 날씨는 <b>캐릭터마다 따로</b>예요.</p>' +
+            '<ol class="wg-steps"><li>App Store에서 <b>Scriptable</b>을 설치해요.</li>' +
+            '<li><b>스크립트 복사</b> → Scriptable 열고 오른쪽 위 <b>+</b> → 붙여 넣기 → 위쪽 제목을 눌러 이름을 <b>톡 위젯</b>으로.</li>' +
+            '<li><b>열쇠 복사</b> → Scriptable에서 ▶︎로 한 번 실행 → 열쇠 칸에 붙여 넣고 저장. (열쇠는 아이폰 키체인에만 저장돼요)</li>' +
+            '<li>홈 화면을 길게 눌러 <b>+</b> → Scriptable → 크기 고르기 → 추가한 위젯을 길게 눌러 <b>위젯 편집</b> → Script: <b>톡 위젯</b> · Parameter: <b>캐릭터 이름</b> (비우면 첫 캐릭터. 노래만 크게: <b>노래 ' + esc(C('ai_name') || '이름') + '</b>).</li></ol>' +
+            '<div class="btns"><button class="btn small primary" id="wgScript">스크립트 복사</button><button class="btn small" id="wgKey">열쇠 복사</button></div>' +
+            '<p class="desc">열쇠가 있으면 대화를 볼 수 있으니 복사한 다음엔 다른 데 붙여 넣지 마세요.</p>' +
+            wgColorsHTML() +
+            fld('wcss', '위젯 CSS', '진짜 CSS 를 아이폰 위젯에 맞게 비슷하게 읽어서 입혀요 (Scriptable 은 원래 CSS 를 못 써서 자주 쓰는 속성만 돼요). 위 색보다 나중에 적용돼요.', 'area', { ph: "/* 예시 */\n.widget { background: linear-gradient(#fff0f5, #ffd6e7); }\n.now { background: rgba(255,255,255,.7); border: 2px solid #ff8fb1; border-radius: 22px; }\n.doing { font-size: 17px; color: #5a2340; }\n.heart { color: #ff3366; }\n.medium .think { display: none; }" }) +
+            '<details class="dc-help"><summary>위젯 클래스 · 속성 보기</summary><table><tr><td><code>.widget</code></td><td>위젯 전체 (배경 · padding · background-image)</td></tr><tr><td><code>.header</code></td><td>위쪽 줄 (프사 · 이름 · D+)</td></tr><tr><td><code>.avatar</code></td><td>프사 (width · border-radius)</td></tr><tr><td><code>.name / .status</code></td><td>이름 / 상태메시지</td></tr><tr><td><code>.dday</code></td><td>D+ 칩 (배경 · 글자색)</td></tr><tr><td><code>.now</code></td><td>지금 카드 (상자)</td></tr><tr><td><code>.now-label / .now-time</code></td><td>"지금 OO은" / "몇 분 전"</td></tr><tr><td><code>.doing / .place</code></td><td>하는 일 / 있는 곳</td></tr><tr><td><code>.think</code></td><td>속마음 한 줄</td></tr><tr><td><code>.mood</code></td><td>기분 칩</td></tr><tr><td><code>.miss</code></td><td>"보고 싶음" 글자</td></tr><tr><td><code>.hearts / .heart / .heart-empty</code></td><td>하트 줄 / 찬 하트 / 빈 하트</td></tr><tr><td><code>.song</code></td><td>오늘의 노래 카드 (상자)</td></tr><tr><td><code>.song-cover / .song-play</code></td><td>앨범 그림 / 재생 아이콘</td></tr><tr><td><code>.song-label / .song-title / .song-artist / .song-say</code></td><td>노래 글자들</td></tr><tr><td><code>.todos / .todo-title / .todo-left</code></td><td>할 일 묶음 / 제목 / 남은 개수</td></tr><tr><td><code>.todo / .todo-done / .todo-icon / .todo-by</code></td><td>할 일 줄 / 끝낸 것 / 동그라미 / 누가 넣었는지</td></tr><tr><td><code>.footer</code></td><td>맨 아래 줄</td></tr><tr><td><code>.weather / .weather-icon</code></td><td>날씨 글자 / 아이콘</td></tr><tr><td><code>.distance / .last-talk</code></td><td>거리 / 마지막 연락</td></tr><tr><td><code>.small .X / .medium .X / .large .X</code></td><td>그 크기 위젯에서만</td></tr></table><p class="desc"><b>되는 속성</b>: background (색 · linear-gradient(to right, 색, 색)) · background-image: url(https://…) (.widget 만) · color · border (2px solid 색) · border-color · border-width · border-radius · padding · font-size · font-weight · font-family (아이폰 글꼴 이름 · rounded) · opacity · text-align · max-lines · width (그림) · display: none (숨기기)</p></details>' +
+            fld('ai_real_name', '캐릭터 실제 이름', '위젯에서 \'지금 OO은\' 으로 불러요. 성+이름 세 글자면 이름만 (성유진 → 유진). 비우면 카톡 이름', 'text', { ph: '예: 성유진' }) +
+            fld('anniv', '처음 만난 날 (D+)', '비우면 첫 대화 날부터 세요', 'text', { ph: '2026-01-01' }) +
+            '<div class="grid2">' + fld('weather_ai', '캐릭터가 있는 곳', '', 'text', { ph: '예: 서울 마포' }) + fld('weather_user', '내가 있는 곳', '', 'text', { ph: '예: 부산' }) + '</div>' +
+            '<p class="desc">적어 두면 그곳의 실제 날씨를 카톡 · 위젯의 지금 · 오늘의 노래에 반영하고, 위젯에 날씨 · 거리를 띄워요. 도시 이름이나 \'위도,경도\'. 비우면 안 써요.</p>' +
+            fld('loc_auto', '내가 있는 곳은 휴대폰 GPS로', '앱을 열 때마다 이 휴대폰 위치(약 1km 단위)를 잠가서 올려요. 위의 \'내가 있는 곳\' 대신 써요', 'chk') +
+            '<div class="st-state" id="gpsState">' + gpsInfo() + '</div><div class="btns"><button class="btn small" id="gpsNow">지금 위치 올리기</button></div>' +
+            fld('now_auto', '캐릭터의 지금 · 속마음 정하기', '2~4시간마다 캐릭터 설정 · 시각 · 날씨 · 최근 대화를 보고 AI가 한 번 정해요 (가벼운 모델로 하루 6~10번)', 'chk') +
+            fld('song_auto', '오늘의 노래', '아침마다 캐릭터가 실제로 있는 곡을 하나 골라요 (검색해서 확인). 위젯에서 누르면 스포티파이로 열려요', 'chk') +
+            ((store.song || {}).title ? '<div class="st-state"><b>' + esc(store.song.title + ' — ' + store.song.artist) + '</b><small>' + esc(store.song.say || '') + (store.song.url ? ' · <a href="' + esc(store.song.url) + '" target="_blank" rel="noopener">스포티파이</a>' : '') + '</small></div>' : '') +
+            ((store.now || {}).doing ? '<div class="st-state"><b>' + esc(store.now.doing + (store.now.place ? ' · ' + store.now.place : '')) + '</b><small>' + esc(store.now.think || '') + '</small></div>' : '') + '</details>');
+
         // 10. 이 기기
         h.push('<details class="card"><summary>이 기기</summary>' +
             '<p class="desc">저장소: <b>' + esc(Core.repo()) + '</b> · <a href="https://github.com/' + esc(Core.repo()) + '/actions" target="_blank" rel="noopener">Actions 기록 열기</a></p>' +
@@ -2346,6 +2370,16 @@
         setAvatar();
         bindTheme();
         if (window.Deco) Deco.bind(toast);
+        wgBind();
+        if ($('#wgScript')) {
+            var wgSrc = '';
+            fetch('widget.js', { cache: 'no-store' }).then(function (r) { return r.text(); }).then(function (t) {
+                wgSrc = t.replace("'__REPO__'", JSON.stringify(Core.repo())).replace("'__SITE__'", JSON.stringify(location.origin + location.pathname));
+            }).catch(function () {});
+            $('#wgScript').onclick = function () { if (wgSrc) copy(wgSrc); else toast('스크립트를 아직 못 받았어요. 잠시 뒤 다시 눌러 주세요'); };
+            $('#wgKey').onclick = function () { copy(Core.keyText()); };
+            $('#gpsNow').onclick = function () { updateGps(true); };
+        }
         if ($('#charDel')) $('#charDel').onclick = deleteChar;
         if ($('#statusNow')) $('#statusNow').onclick = statusNow;
     }
@@ -2457,17 +2491,59 @@
         location.replace(location.pathname);   // 화면 · 메모리 상태를 깨끗이 비우고 처음 설정으로
     }
 
+    // ---------------------------------------------------------------- 위젯 색 (직접 꾸미기)
+    var WG_KEYS = [['bg', '배경 (위)', '#ffffff'], ['bg2', '배경 (아래)', '#f0f7fd'], ['card', '카드', '#e6f1fa'], ['line', '테두리 · 칩', '#c9deef'],
+                   ['acc', '포인트', '#6f97bf'], ['text', '글자', '#243447'], ['sub', '흐린 글자', '#8aa0b5']];
+    var WG_PRESETS = [
+        ['파우더 블루', {}],
+        ['벚꽃', { bg: '#fffafb', bg2: '#fdecf1', card: '#fbe3ea', line: '#f3c6d3', acc: '#e58fa6', text: '#4a2f38', sub: '#b38a97' }],
+        ['라벤더', { bg: '#fcfbff', bg2: '#f1edfb', card: '#ebe5f8', line: '#d6cbf0', acc: '#9a86d1', text: '#352e4a', sub: '#9a91b3' }],
+        ['민트', { bg: '#fbfffd', bg2: '#eaf7f1', card: '#e0f3ea', line: '#c3e6d6', acc: '#5fae8c', text: '#23413a', sub: '#86a89b' }],
+        ['버터', { bg: '#fffefa', bg2: '#fdf6e3', card: '#fbf0d2', line: '#f1dfaa', acc: '#d4a53c', text: '#47391b', sub: '#ae9c74' }],
+        ['밤하늘', { bg: '#1b2433', bg2: '#111823', card: '#243247', line: '#33465f', acc: '#9fc3e6', text: '#eaf2fa', sub: '#8fa4b8' }]
+    ];
+    function wgCol(k) { var c = draft && draft.wcolor || {}, d = WG_KEYS.find(function (x) { return x[0] === k; }); return /^#[0-9a-f]{6}$/i.test(c[k] || '') ? c[k] : d[2]; }
+    function wgColorsHTML() {
+        return '<div class="fld"><div class="lbl">위젯 색</div><p class="desc">마음에 드는 색 묶음을 고르거나 칸마다 직접 골라요. 저장하면 위젯에 바로 보내요 (아이폰이 다시 그릴 때 바뀌어요).</p>' +
+            '<div class="wg-presets">' + WG_PRESETS.map(function (p, i) {
+                var c = function (k) { return p[1][k] || WG_KEYS.find(function (x) { return x[0] === k; })[2]; };
+                return '<button type="button" class="wg-pre" data-pre="' + i + '"><i style="background:linear-gradient(135deg,' + c('bg2') + ' 0 50%,' + c('acc') + ' 50%)"></i>' + esc(p[0]) + '</button>';
+            }).join('') + '</div>' +
+            '<div class="wg-prev" id="wgPrev"><div class="wp-card"><b class="wp-acc">지금 ' + esc(josaWG(C('ai_name') || 'AI')) + '</b><span class="wp-t">카페에서 책 읽는 중</span><span class="wp-s">“오늘 날씨 좋다”</span><span class="wp-chip">D+100</span></div></div>' +
+            '<div class="wg-cols">' + WG_KEYS.map(function (k) {
+                return '<label class="wg-col"><input type="color" data-k="wcolor.' + k[0] + '" data-kind="text" value="' + wgCol(k[0]) + '"><span>' + esc(k[1]) + '</span></label>';
+            }).join('') + '</div>' +
+            '<div class="btns"><button type="button" class="btn small" id="wgReset">기본 색으로</button></div></div>';
+    }
+    function josaWG(n) { var c = n.charCodeAt(n.length - 1) - 0xac00; return n + (c >= 0 && c <= 11171 && c % 28 ? '은' : '는'); }
+    function wgPrev() {
+        var el = $('#wgPrev'); if (!el) return;
+        WG_KEYS.forEach(function (k) { el.style.setProperty('--w-' + k[0], wgCol(k[0])); });
+        $$('.wg-col input').forEach(function (i) { var k = i.dataset.k.split('.')[1]; if (i.value !== wgCol(k)) i.value = wgCol(k); });
+    }
+    function wgBind() {
+        if (!$('#wgPrev')) return;
+        wgPrev();
+        $$('.wg-col input').forEach(function (i) { i.addEventListener('input', function () { setTimeout(wgPrev, 0); }); });
+        $$('.wg-pre').forEach(function (b) { b.onclick = function () { draft.wcolor = clone(WG_PRESETS[+b.dataset.pre][1]); wgPrev(); updateBar(); }; });
+        $('#wgReset').onclick = function () { draft.wcolor = {}; wgPrev(); updateBar(); };
+    }
+    async function wgPush(colors, css) {     // 위젯 파일에도 바로 (다음 tick 을 안 기다려도 되게)
+        var c = {}; WG_KEYS.forEach(function (k) { if (/^#[0-9a-f]{6}$/i.test((colors || {})[k[0]] || '')) c[k[0]] = colors[k[0]].toLowerCase(); });
+        try { await Core.modifyJSON('data/widget.json', {}, function (d) { (d.chars || []).forEach(function (x) { if (x.id === CUR) { x.colors = c; x.css = String(css || '').slice(0, 8000); } }); }, '위젯 꾸미기'); } catch (e) {}
+    }
+
     // ---------------------------------------------------------------- 아이폰 설정처럼: 목록 → 눌러서 들어가기 (s2ndrome/t 와 같은 디자인)
     var setPage = null;    // 지금 들어가 있는 항목 이름 (null = 목록)
     var IOS_GROUPS = [['프로필', '캐릭터', '페르소나'], ['프롬프트 · 문체', '로어북', '정규식'],
-                      ['행동', '먼저 연락하기'], ['AI 옵션', '기억', '보관함'], ['테마', '채팅방 꾸미기', '이 기기']];
+                      ['행동', '먼저 연락하기', '위젯'], ['AI 옵션', '기억', '보관함'], ['테마', '채팅방 꾸미기', '이 기기']];
     var IOS_HEAD = ['캐릭터', '대화', '연락', '데이터', '모든 캐릭터 공통'];
     var IOS_SHARED = { '테마': 1, '채팅방 꾸미기': 1, '이 기기': 1 };   // 캐릭터와 상관없이 이 기기 전체에 적용되는 항목
     var IOS_ICON = {
         '프로필': 'user', '캐릭터': 'chat', '페르소나': 'persona',
         '프롬프트 · 문체': 'pen', '로어북': 'book', '정규식': 'code',
         '행동': 'spark', '보이스톡 · 페이스톡': 'phone', '먼저 연락하기': 'bell',
-        'AI 옵션': 'cpu', '기억': 'folder', '보관함': 'box', '이 기기': 'device', '테마': 'palette', '채팅방 꾸미기': 'image'
+        'AI 옵션': 'cpu', '기억': 'folder', '보관함': 'box', '이 기기': 'device', '테마': 'palette', '채팅방 꾸미기': 'image', '위젯': 'widget'
     };
     var IOS_REQ = { '프로필': 1, '캐릭터': 1, 'AI 옵션': 1 };   // 처음엔 필수 표시 (cotalk)
     function secName(d) { var s = $('summary', d); return s ? s.firstChild.textContent.trim() : ''; }
@@ -2758,6 +2834,7 @@
                     } else d[k] = changed[k];
                 });
             }, '설정');
+            if (changed.wcolor || 'wcss' in changed) wgPush(cfg.wcolor, cfg.wcss);
             cfgExists = true; draft = null; toast('저장했어요');
             renderSettings(); header(); firstMessage();
         } catch (e) { fail(e); }
@@ -2869,6 +2946,38 @@
     }
     clearBadge();
     document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') clearBadge(); });
+    // 내 위치 (휴대폰 GPS): 날씨 · 위젯의 거리에 씀. 약 1km 단위로만, 잠가서 저장
+    var gpsAt = 0;
+    function gpsInfo() {
+        var g = store.loc_user;
+        return g && g.lat != null ? '<b>' + g.lat.toFixed(2) + ', ' + g.lon.toFixed(2) + '</b><small>' + esc(whenLabel(g.at)) + ' 올림</small>' : '<b>아직 없어요</b>';
+    }
+    function updateGps(force) {
+        if (!navigator.geolocation || !Core.token() || !Core.keyText()) return;
+        var on = draft ? draft.loc_auto : C('loc_auto');
+        if (!force && (!on || Date.now() - gpsAt < 10 * 60000)) return;
+        gpsAt = Date.now();
+        if (force) toast('위치 확인 중…', 2000);
+        navigator.geolocation.getCurrentPosition(function (p) {
+            var lat = Math.round(p.coords.latitude * 100) / 100, lon = Math.round(p.coords.longitude * 100) / 100, g = store.loc_user || {};
+            var moved = g.lat == null || Math.abs(g.lat - lat) + Math.abs(g.lon - lon) >= 0.02, old = !g.at || Date.now() - new Date(g.at).getTime() > 3 * 3600e3;
+            if (!force && !moved && !old) return;
+            var v = { lat: lat, lon: lon, at: stamp() };
+            Core.modifyJSON(CHAT, { chat: [] }, function (d) { d.loc_user = v; }, '위치').then(function (d) {
+                setStore(d); var s = $('#gpsState'); if (s) s.innerHTML = gpsInfo(); if (force) toast('위치를 올렸어요', 2000);
+            }).catch(function (e) { if (force) fail(e); });
+        }, function (e) {
+            if (force) toast(e.code === 1 ? '위치 권한을 허용해 주세요 (설정 → 개인정보 보호 → 위치 서비스 → Safari 웹사이트)' : '위치를 못 가져왔어요', 4000);
+        }, { enableHighAccuracy: false, timeout: 15000, maximumAge: 10 * 60000 });
+    }
+    document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') setTimeout(function () { updateGps(false); }, 1500); });
+    setTimeout(function () { updateGps(false); }, 5000);
+    function whenLabel(at) {
+        if (!at) return '';
+        var d = new Date(at), h = d.getHours();
+        return (d.getMonth() + 1) + '월 ' + d.getDate() + '일 ' + (h < 12 ? '오전 ' : '오후 ') + (h % 12 || 12) + '시쯤';
+    }
+
 
     $('#msgs').addEventListener('click', function (e) { if (e.target.closest('.row.ai img.av, .row.ai .name')) { e.stopPropagation(); showProfile(); } }, true);
     if ($('#chat .top-mid')) $('#chat .top-mid').onclick = showProfile;

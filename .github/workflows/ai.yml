@@ -4,6 +4,7 @@
 #   GEMINI_API_KEY_2~_4 : (있으면) 한도 찼을 때 차례로 쓰는 서브 키
 #   VAULT_KEY           : 사이트 설정 화면에서 만든 열쇠 (데이터 암호화)
 #   VERTEX_JSON         : (선택) 버텍스 서비스 계정 JSON 키 파일 내용 통째로
+#   SPOTIFY_CLIENT_ID · SPOTIFY_CLIENT_SECRET : (선택) 오늘의 노래를 스포티파이에서 찾기 (없으면 애플 뮤직 검색)
 # 공개 저장소라 실행 기록은 누구나 볼 수 있음 → 요청(q)은 암호화돼서 오고, 기록에는 아무 내용도 안 찍음
 name: update
 
@@ -53,6 +54,8 @@ jobs:
           GEMINI_API_KEY_4: ${{ secrets.GEMINI_API_KEY_4 }}
           VERTEX_JSON: ${{ secrets.VERTEX_JSON }}
           ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
+          SPOTIFY_CLIENT_ID: ${{ secrets.SPOTIFY_CLIENT_ID }}
+          SPOTIFY_CLIENT_SECRET: ${{ secrets.SPOTIFY_CLIENT_SECRET }}
           VAULT_KEY: ${{ secrets.VAULT_KEY }}
           Q: ${{ inputs.q }}
           K: ${{ inputs.k }}

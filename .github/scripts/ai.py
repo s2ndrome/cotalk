@@ -145,6 +145,7 @@ def clip(s, n):
 # ---------------------------------------------------------------- 설정 (data/config.json — 설정 화면에서 고침)
 DEFAULTS = {
     'ai_name': 'AI', 'user_name': '나', 'timezone': 'Asia/Seoul',
+    'ai_real_name': '', 'now_auto': True, 'song_auto': True, 'loc_auto': False, 'weather_ai': '', 'weather_user': '', 'anniv': '',
     'prompt': {},
     'models': {'main': [], 'light': []},
     'think': {'chat': 'high', 'letter': 'high'},
@@ -893,7 +894,7 @@ def make_chat(store, cfg):
     target = bubble_target(cfg, pending)
     turns = chat_turns(store, cfg, int(C(cfg, 'history')), pending)
     # 대화 자체는 주고받기로 넘기고, 상황·기억·쓰는 법은 시스템 쪽 뒷부분(매번 바뀌는 곳)에
-    prompt = (fix_josa(f"# 지금\n{date_label(day)} {t.strftime('%H:%M')}. 너는 {C(cfg, 'ai_name')}이고, 지금 {u}와(과) 카톡 중이야. 마지막에 온 {u}의 메시지에 이어서 답장해.\n\n") +
+    prompt = (fix_josa(f"# 지금\n{date_label(day)} {t.strftime('%H:%M')}. 너는 {C(cfg, 'ai_name')}이고, 지금 {u}와(과) 카톡 중이야. 마지막에 온 {u}의 메시지에 이어서 답장해.\n\n") + weather_block(cfg) +
               f"# 기억 (지금까지 알게 된 것)\n{memory(store)}\n\n"
               f"# 최근 편지\n{clip((store['letters'].get(max(store['letters'] or [''])) or {}).get('body'), 400) or '(없음)'}\n\n"
               f"{recent_rp(store, cfg)}"
@@ -1437,10 +1438,354 @@ def apply(store, patch):
         store['status'] = patch['status']
     elif patch.get('status_retry'):
         store['status'] = dict(store.get('status') or {}, next=patch['status_retry'])
+    if patch.get('now'):
+        store['now'] = patch['now']
+    if patch.get('song'):
+        store['song'] = patch['song']
+        store['song_log'] = ((store.get('song_log') or []) + [{k: patch['song'].get(k, '') for k in ('title', 'artist', 'day', 'asked')}])[-60:]
+    if patch.get('song_retry'):
+        store.setdefault('song', {})['retry'] = patch['song_retry']
     if patch.get('call_token'):
         write(CALL_FILE, patch['call_token'])
     store['updated_at'] = stamp()
     return store
+
+
+# ---------------------------------------------------------------- 실제 날씨 (Open-Meteo: 키 없이 쓰는 공개 날씨 API)
+# 공개 저장소의 Actions 기록은 누구나 보므로 지역 이름·날씨는 절대 찍지 않음
+WMO = {0: '맑음', 1: '대체로 맑음', 2: '구름 조금', 3: '흐림', 45: '안개', 48: '안개', 51: '약한 이슬비', 53: '이슬비', 55: '굵은 이슬비',
+       56: '얼어붙는 이슬비', 57: '얼어붙는 이슬비', 61: '약한 비', 63: '비', 65: '강한 비', 66: '얼어붙는 비', 67: '얼어붙는 비',
+       71: '약한 눈', 73: '눈', 75: '함박눈', 77: '싸락눈', 80: '약한 소나기', 81: '소나기', 82: '세찬 소나기', 85: '눈발', 86: '많은 눈발',
+       95: '뇌우', 96: '우박 섞인 뇌우', 99: '우박 섞인 뇌우'}
+_WX = {}
+_WXS = {}      # 위젯용 짧은 글 (예: 흐림 3°)
+
+
+def _get_json(url, timeout=8):
+    with urllib.request.urlopen(urllib.request.Request(url, headers={'User-Agent': 'weather-client'}), timeout=timeout) as r:
+        return json.load(r)
+
+
+def _place(q):
+    """'서울' · '부산 해운대' · 'Tokyo' · '37.56,126.97' → (위도, 경도)"""
+    m = re.fullmatch(r'\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*', q)
+    if m:
+        return float(m.group(1)), float(m.group(2))
+    words = [w for w in re.split(r'[\s,·]+', q) if w]
+    cands = [q] + words[::-1]                            # '서울 마포구 합정동' → 전체, 합정동, 마포구, 서울
+    cands += [re.sub(r'(특별시|광역시|특별자치시|특별자치도|시|군|구|동|읍|면|도)$', '', w) for w in words[::-1]]   # '마포구' → '마포'
+    for name in dict.fromkeys(c for c in cands if len(c) >= 2):
+        for lang in ('ko', 'en'):
+            d = _get_json('https://geocoding-api.open-meteo.com/v1/search?count=1&language=' + lang + '&name=' + urllib.parse.quote(name))
+            if d.get('results'):
+                x = d['results'][0]
+                return x['latitude'], x['longitude']
+    raise LookupError('place not found')
+
+
+def weather_at(q):
+    q = (q or '').strip()
+    if not q:
+        return ''
+    if q in _WX:
+        return _WX[q]
+    _WX[q] = ''
+    try:
+        lat, lon = _place(q)
+        d = _get_json('https://api.open-meteo.com/v1/forecast?latitude=%s&longitude=%s&timezone=auto&forecast_days=2&wind_speed_unit=ms'
+                      '&current=temperature_2m,apparent_temperature,weather_code,precipitation,wind_speed_10m,relative_humidity_2m,is_day'
+                      '&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max' % (lat, lon))
+        c, dl = d['current'], d['daily']
+        r = lambda v: int(round(v))
+        cur = (f"지금 {WMO.get(c['weather_code'], '알 수 없음')}{'' if c.get('is_day', 1) else ' (밤)'}, {r(c['temperature_2m'])}°C"
+               f" (체감 {r(c['apparent_temperature'])}°C), 습도 {r(c['relative_humidity_2m'])}%, 바람 {r(c['wind_speed_10m'])}m/s"
+               + (f", 강수 {c['precipitation']}mm" if c.get('precipitation') else ''))
+        day = lambda i, label: (f"{label} {WMO.get(dl['weather_code'][i], '?')} {r(dl['temperature_2m_min'][i])}~{r(dl['temperature_2m_max'][i])}°C"
+                                + (f", 비·눈 올 확률 {dl['precipitation_probability_max'][i]}%" if dl['precipitation_probability_max'][i] is not None else ''))
+        _WX[q] = f"{cur} · {day(0, '오늘')} · {day(1, '내일')}"
+        _WXS[q] = {'lat': lat, 'lon': lon, 'now': WMO.get(c['weather_code'], ''), 'temp': r(c['temperature_2m']), 'min': r(dl['temperature_2m_min'][0]),
+                   'max': r(dl['temperature_2m_max'][0]), 'rain': dl['precipitation_probability_max'][0], 'code': c['weather_code'], 'day': c.get('is_day', 1)}
+    except Exception as e:
+        print(f'[날씨 못 가져옴] ' + ('지역을 못 찾음 — 설정의 지역 이름을 시·구 이름(예: 서울, 마포구)이나 위도,경도로' if isinstance(e, LookupError) else type(e).__name__))     # 지역 이름은 안 찍음
+    return _WX[q]
+
+
+def freshest_loc(store=None):
+    """내 휴대폰 위치는 캐릭터와 상관없이 하나: 모든 채팅방 파일 중 가장 최근 것"""
+    best = (store or {}).get('loc_user') or {}
+    for cid in char_ids():
+        f = 'data/chat.json' if cid == 'main' else f'data/chars/{cid}/chat.json'
+        try:
+            g = (load(f, None) or {}).get('loc_user') or {}
+        except Exception:
+            continue
+        if g.get('at', '') > best.get('at', ''):
+            best = g
+    return best
+
+
+def use_gps(cfg, store):
+    """설정에서 'GPS로' 켰으면: 사이트가 올려 둔 내 휴대폰 위치(이틀 안)를 내가 있는 곳으로 (설정 파일은 안 바꿈)"""
+    g = freshest_loc(store)
+    try:
+        fresh = g.get('lat') is not None and now() - datetime.fromisoformat(g['at']) < timedelta(days=2)
+    except (KeyError, ValueError):
+        fresh = False
+    if C(cfg, 'loc_auto') and fresh:
+        cfg['weather_user'] = f"{g['lat']},{g['lon']}"
+
+
+def weather_lines(cfg):
+    """캐릭터 · 나 사는 곳 날씨 (설정 안 했으면 빈 글)"""
+    a, u = str(C(cfg, 'weather_ai')).strip(), str(C(cfg, 'weather_user')).strip()
+    if not a and not u:
+        return ''
+    if a and (a == u or not u):
+        w = weather_at(a)
+        return fix_josa(f"- {C(cfg, 'ai_name')}{'와(과) ' + C(cfg, 'user_name') if a == u else ''} 있는 곳 ({a}): {w}") if w else ''
+    out = []
+    if a and weather_at(a):
+        out.append(f"- {C(cfg, 'ai_name')} 있는 곳 ({a}): {weather_at(a)}")
+    if u and weather_at(u):
+        out.append(f"- {C(cfg, 'user_name')} 있는 곳 ({'휴대폰 GPS 위치' if re.match(r'^-?[0-9.]+,', u) else u}): {weather_at(u)}")
+    return fix_josa('\n'.join(out))
+
+
+def weather_block(cfg, hint='말할 거리가 없을 때 억지로 꺼내지 말고, 흐름에 맞을 때만 자연스럽게 (비 오면 우산, 추우면 옷 같은 식으로). 지금 날씨와 안 맞는 말은 하지 마.'):
+    w = weather_lines(cfg)
+    return f"# 실제 날씨 (지금)\n{w}\n- {hint}\n\n" if w else ''
+
+
+
+def first_name(cfg):
+    """위젯에 부를 이름: 실제 이름이 성+이름(3글자 한글)이면 이름만 (성유진 → 유진)"""
+    n = str(C(cfg, 'ai_real_name')).strip()
+    if not n:
+        return C(cfg, 'ai_name')
+    return n[1:] if len(n) == 3 and all('가' <= ch <= '힣' for ch in n) else n
+
+
+
+NOW_RULE = ('지금 이 순간 {ai}의 모습을 정해. 아무렇게나 지어내지 말고 반드시 아래를 근거로:\n'
+            '1) {ai}의 성격 · 직업 · 생활 (캐릭터 설정 그대로)\n'
+            '2) 지금 시각 · 요일 · 실제 날씨 (새벽엔 자거나 뒤척이고, 출근 시간엔 출근길, 주말엔 주말답게)\n'
+            '3) 최근 대화 흐름 · {user}와(과)의 지금 분위기 · 대화에 나온 계획\n'
+            '- 바로 전의 모습과 너무 똑같지 않게. 시간이 흐른 만큼 자연스럽게 이어지게.\n'
+            '아래 JSON 한 줄만 써 (설명 · 코드블록 없이):\n'
+            '{"doing": "지금 하는 일 (12자 안팎, 예: 퇴근길 지하철)", "place": "있는 곳 (8자 안팎)", '
+            '"mood": "기분 (6자 안팎)", "think": "{user}에 대한 지금 속마음 한 줄 ({ai}의 말투 그대로, 25자 안팎)", '
+            '"miss": {user}이(가) 보고 싶은 정도 0~100 숫자}')
+
+
+def now_due(store, cfg, t=None):
+    if not C(cfg, 'now_auto'):
+        return False
+    nx = (store.get('now') or {}).get('next')
+    try:
+        return not nx or (t or now()) >= datetime.fromisoformat(nx)
+    except ValueError:
+        return True
+
+
+def make_now(store, cfg):
+    t = now()
+    day = t.strftime('%Y-%m-%d')
+    when = f"{date_label(day)} {day_part(t)} {t.strftime('%H:%M')}" + (' (주말)' if t.weekday() >= 5 else ' (평일)')
+    prev = store.get('now') or {}
+    prev_line = f"{prev.get('doing', '')} · {prev.get('place', '')} · {prev.get('mood', '')} ({(prev.get('at') or '')[5:16].replace('T', ' ')})" if prev.get('doing') else '(없음)'
+    prompt = (fix_josa(f"# 지금 시각 (가장 중요)\n{when}\n\n") + weather_block(cfg, '이 날씨에 맞게.') +
+              f"# 기억\n{memory(store)}\n\n# 최근 대화\n{history(store, cfg, 20, 3) or '(최근 대화 없음)'}\n\n"
+              f"# 바로 전의 모습\n{prev_line}\n\n# 할 일\n{names(cfg, NOW_RULE)}\n" + note(cfg))
+    sp = system_prompt(cfg, scan_text(store, cfg))
+    retry = {'now': dict(prev, next=stamp(t + timedelta(hours=1)))}
+    try:
+        text, model = gemini(models(cfg, 'light'), sp, prompt, think_level=think(cfg, 'chat'), **dict(gen(cfg, 'chat'), temperature=0.9))
+        m = re.search(r'\{[\s\S]*\}', regex(cfg, text) or '')
+        d = json.loads(m.group(0)) if m else {}
+    except (SystemExit, Exception) as e:
+        print(f'[지금 모습 못 정함] {type(e).__name__}: {str(getattr(e, "code", "") or e)[:300]}')
+        return retry
+    out = {k: clip(re.sub(r'\s+', ' ', str(d.get(k) or '')).strip(), n) for k, n in (('doing', 24), ('place', 16), ('mood', 14), ('think', 60))}
+    if not out['doing']:
+        print('[지금 모습 못 정함] 빈 답')
+        return retry
+    try:
+        out['miss'] = max(0, min(100, int(float(d.get('miss')))))
+    except (TypeError, ValueError):
+        out['miss'] = None
+    out.update(at=stamp(t), next=stamp(t + timedelta(seconds=random.randint(2 * 3600, 4 * 3600))), model=model)
+    return {'now': out}
+
+
+# ---------------------------------------------------------------- 위젯: 오늘의 노래 (캐릭터가 하루 한 곡. 실제로 있는 곡인지 검색해서 확인)
+SONG_RULE = ('오늘 {ai}이(가) {user}에게 노래 한 곡을 추천해. 반드시 실제로 발매된 곡이어야 해 (지어내면 절대 안 됨).\n'
+             '- 근거: {ai}의 성격 · 취향 (캐릭터 설정), 오늘 날짜 · 요일 · 날씨, 최근 대화 분위기 · {user}의 요즘 상태\n'
+             '- 예전에 추천한 곡 · 같은 가수는 피해. 너무 뻔한 히트곡만 고르지 말고 {ai}다운 선곡으로.\n'
+             '아래 JSON 한 줄만 써 (설명 · 코드블록 없이):\n'
+             '{"title": "곡 제목 (원래 표기 그대로)", "artist": "가수 (원래 표기 그대로)", '
+             '"say": "이 곡을 건네며 {ai}이(가) {user}에게 하는 한마디 ({ai}의 말투 그대로, 30자 안팎)"}')
+
+
+def song_due(store, cfg, t=None):
+    t = t or now()
+    return bool(C(cfg, 'song_auto')) and t.hour >= 7 and ((store.get('song') or {}).get('day') or '') < t.strftime('%Y-%m-%d') and \
+        (store.get('song') or {}).get('retry', '') <= stamp(t)
+
+
+def _norm(s):
+    return re.sub(r'[\s\W_]+', '', re.sub(r'\(.*?\)|\[.*?\]|feat\..*$', '', str(s or ''), flags=re.I)).lower()
+
+
+def find_song(title, artist):
+    """실제 곡 찾기: 스포티파이 키가 있으면 스포티파이, 없으면 애플 뮤직(아이튠즈) 검색. 못 찾으면 None"""
+    tm = lambda t: bool(_norm(t)) and (_norm(title) in _norm(t) or _norm(t) in _norm(title))
+    am = lambda a: _norm(artist)[:4] in _norm(a) or _norm(a)[:4] in _norm(artist)
+    # 제목이 맞고 가수도 맞으면 확실. 가수 표기만 다르면(아이유 / IU) 검색어에 가수를 넣었으니 제목 맞는 첫 결과를 믿음
+    pick = lambda rows: next((x for x in rows if tm(x[0]) and am(x[1])), None) or next((x for x in rows if tm(x[0])), None)
+    clean = lambda s: re.sub(r'\s*[\(\[].*?[\)\]]', '', s).strip()
+    cid, sec = (os.environ.get('SPOTIFY_CLIENT_ID') or '').strip(), (os.environ.get('SPOTIFY_CLIENT_SECRET') or '').strip()
+    if cid and sec:
+        try:
+            req = urllib.request.Request('https://accounts.spotify.com/api/token', data=b'grant_type=client_credentials',
+                                         headers={'Authorization': 'Basic ' + base64.b64encode(f'{cid}:{sec}'.encode()).decode(),
+                                                  'Content-Type': 'application/x-www-form-urlencoded'})
+            with urllib.request.urlopen(req, timeout=10) as r:
+                tok = json.load(r)['access_token']
+            for q in (f'track:{title} artist:{artist}', f'{title} {artist}'):
+                req = urllib.request.Request('https://api.spotify.com/v1/search?type=track&limit=8&market=KR&q=' + urllib.parse.quote(q),
+                                             headers={'Authorization': 'Bearer ' + tok})
+                with urllib.request.urlopen(req, timeout=10) as r:
+                    items = json.load(r)['tracks']['items']
+                hit = pick([(x['name'], ', '.join(a['name'] for a in x['artists']), x) for x in items])
+                if hit:
+                    x = hit[2]
+                    img = (x['album'].get('images') or [{}])
+                    return {'title': x['name'], 'artist': hit[1], 'art': (img[-2] if len(img) > 1 else img[0]).get('url', ''),
+                            'url': x['external_urls']['spotify'], 'src': 'spotify'}
+        except Exception as e:
+            print(f'[스포티파이 검색 안 됨] {type(e).__name__}')
+    for country in ('KR', 'US', 'JP'):
+        try:
+            d = _get_json('https://itunes.apple.com/search?entity=song&limit=10&country=' + country + '&term=' + urllib.parse.quote(f'{title} {artist}'), timeout=10)
+        except Exception:
+            continue
+        hit = pick([(x.get('trackName') or '', x.get('artistName') or '', x) for x in d.get('results') or []])
+        if hit:
+            x = hit[2]
+            return {'title': x['trackName'], 'artist': x['artistName'], 'art': (x.get('artworkUrl100') or '').replace('100x100', '300x300'),
+                        'url': 'https://open.spotify.com/search/' + urllib.parse.quote(f"{clean(x['trackName'])} {clean(x['artistName'])}"),
+                        'apple': x.get('trackViewUrl', ''), 'src': 'itunes'}
+    return None
+
+
+def make_song(store, cfg):
+    t = now()
+    day = t.strftime('%Y-%m-%d')
+    log_ = store.get('song_log') or []
+    old = '\n'.join(f"- {x['title']} — {x['artist']}" for x in log_[-40:]) or '(없음)'
+    base = (fix_josa(f"# 오늘\n{date_label(day)} {day_part(t)}" + (' (주말)' if t.weekday() >= 5 else ' (평일)') + "\n\n") +
+            weather_block(cfg, '날씨 분위기도 참고.') + f"# 기억\n{memory(store)}\n\n# 최근 대화\n{history(store, cfg, 25, 3) or '(최근 대화 없음)'}\n\n"
+            f"# 예전에 추천한 곡 (또 고르지 마)\n{old}\n\n# 할 일\n{names(cfg, SONG_RULE)}\n" + note(cfg))
+    sp = system_prompt(cfg, scan_text(store, cfg))
+    seen = {_norm(x['title']) for x in log_} | {_norm(x.get('asked', '')) for x in log_}
+    extra = ''
+    for _ in range(4):
+        try:
+            text, model = gemini(models(cfg, 'light'), sp, base + extra, think_level=think(cfg, 'chat'), **dict(gen(cfg, 'chat'), temperature=1.0))
+            m = re.search(r'\{[\s\S]*\}', text or '')
+            d = json.loads(m.group(0)) if m else {}
+        except (SystemExit, Exception) as e:
+            print(f'[오늘의 노래 못 고름] {type(e).__name__}: {str(getattr(e, "code", "") or e)[:300]}')
+            return {'song_retry': stamp(t + timedelta(hours=2))}
+        title, artist = str(d.get('title') or '').strip(), str(d.get('artist') or '').strip()
+        hit = find_song(title, artist) if title and artist else None
+        if hit and _norm(hit['title']) not in seen and _norm(title) not in seen:
+            hit.update(asked=title, say=clip(re.sub(r'\s+', ' ', regex(cfg, str(d.get('say') or ''))).strip(), 60), day=day, at=stamp(t), model=model)
+            return {'song': hit}
+        extra = (f"\n\n# 다시\n방금 고른 '{title} — {artist}'은(는) " + ('예전에 추천한 곡이야.' if hit else '검색해도 안 나와 (없는 곡이거나 제목 · 가수 표기가 틀림).') +
+                 ' 확실히 실제로 있는 다른 곡으로, 제목과 가수를 정확한 원래 표기로 다시 골라.')
+    print('[오늘의 노래 못 고름] 실제 곡을 못 찾음')
+    return {'song_retry': stamp(t + timedelta(hours=2))}
+
+
+def widget_colors(cfg):
+    c = cfg.get('wcolor') if isinstance(cfg.get('wcolor'), dict) else {}
+    return {k: str(v).lower() for k, v in c.items() if k in ('bg', 'bg2', 'card', 'line', 'acc', 'text', 'sub') and re.fullmatch(r'#[0-9a-fA-F]{6}', str(v))}
+
+
+def widget_data(store, cfg):
+    t = now()
+    ai = [r for r in store['chat'] if r['from'] == 'ai']
+    since = str(C(cfg, 'anniv')).strip() or (store['chat'][0]['at'][:10] if store['chat'] else '')
+    try:
+        dday = (t.date() - datetime.strptime(since, '%Y-%m-%d').date()).days + 1
+    except ValueError:
+        dday = 0
+    wx = {}
+    for k in ('weather_ai', 'weather_user'):
+        q = str(C(cfg, k)).strip()
+        if q and weather_at(q) and q in _WXS:
+            wx[k[8:]] = dict(_WXS[q], place=q.split(',')[0] if not re.match(r'^-?\d', q) else '')
+    km = None
+    if len(wx) == 2 and all('lat' in x for x in wx.values()):
+        import math
+        (a1, o1), (a2, o2) = [(math.radians(x['lat']), math.radians(x['lon'])) for x in (wx['ai'], wx['user'])]
+        h = math.sin((a2 - a1) / 2) ** 2 + math.cos(a1) * math.cos(a2) * math.sin((o2 - o1) / 2) ** 2
+        km = round(2 * 6371 * math.asin(math.sqrt(h)))
+    for x in wx.values():
+        x.pop('lat', None), x.pop('lon', None)
+    lt = max(store['letters']) if store['letters'] else ''
+    first = next((x.strip() for x in ((store['letters'].get(lt) or {}).get('body') or '').split('\n') if x.strip()), '')
+    return {
+        'name': C(cfg, 'ai_name'), 'first': first_name(cfg), 'user': C(cfg, 'user_name'), 'av': cfg.get('ai_photo') or '',
+        'status': ((store.get('status') or {}).get('text') or ''),
+        'dday': dday, 'since': since,
+        'now': {k: v for k, v in (store.get('now') or {}).items() if k in ('doing', 'place', 'mood', 'think', 'miss', 'at')},
+        'last': [], 'last_at': ai[-1]['at'] if ai else '',      # last: 예전 위젯 스크립트가 안 멈추게
+        'talk_at': store['chat'][-1]['at'] if store['chat'] else '',
+        'km': km,
+        'song': {k: v for k, v in (store.get('song') or {}).items() if k in ('title', 'artist', 'art', 'url', 'say', 'day')} if (store.get('song') or {}).get('title') else None,
+        'weather': wx,
+        'letter': {'date': lt, 'line': clip(first, 80)} if lt else None,
+        'colors': widget_colors(cfg),
+        'css': str(cfg.get('wcss') or '')[:8000],
+    }
+
+
+WIDGET = 'data/widget.json'
+
+
+def write_widget_all():
+    """모든 캐릭터의 위젯 정보를 한 파일에 (위젯 편집 → Parameter 에 캐릭터 이름을 쓰면 그 캐릭터). 바뀐 게 있을 때만 새로 씀"""
+    global TZ
+    keep, tz0, out = CHAR, TZ, {'chars': []}
+    for cid in char_ids():
+        use_char(cid)
+        cfg = load(CONFIG, None) or {}
+        if not cfg:
+            continue
+        try:
+            TZ = ZoneInfo(C(cfg, 'timezone'))
+        except Exception:
+            pass
+        try:
+            store = load_store()
+            use_gps(cfg, store)
+            d = widget_data(store, cfg)
+            d['id'] = cid
+            out['chars'].append(d)
+        except Exception as e:
+            print(f'[위젯 못 만듦] {type(e).__name__}')
+    use_char(keep)
+    TZ = tz0
+    if not out['chars']:
+        return False
+    old = load(WIDGET, None) or {}
+    if {k: v for k, v in old.items() if k != 'at'} == out:
+        return False
+    out['at'] = stamp()
+    write(WIDGET, out)
+    return True
 
 
 # ---------------------------------------------------------------- 프로필 상태메시지
@@ -1532,7 +1877,7 @@ def make_status(store, cfg):
 def tick_all(out):
     """먼저 연락하기 확인: 캐릭터마다 보고, 보낼 캐릭터가 있으면 하나 고름 (한 번에 하나)"""
     global TZ
-    go, st = [], []
+    go, st, nw, sg = [], [], [], []
     for cid in char_ids():
         use_char(cid)
         cfg = load(CONFIG, None) or {}
@@ -1548,19 +1893,24 @@ def tick_all(out):
                 go.append(cid)
             if status_due(store, cfg):
                 st.append(cid)
+            elif now_due(store, cfg):
+                nw.append(cid)
+            elif song_due(store, cfg):
+                sg.append(cid)
         except Exception as e:
             print(f'[확인 실패] {type(e).__name__}')
     pick = random.choice(go) if go else ''
     spick = random.choice(st) if st else ''      # 상태메시지는 때 된 캐릭터 중 한 명만
     if out:
         with open(out, 'a', encoding='utf-8') as f:
-            f.write(f"go={'1' if pick else '0'}\nchar={pick}\nstatus={spick}\n")
+            f.write(f"go={'1' if pick else '0'}\nchar={pick}\nstatus={spick}\n"
+                    f"now={random.choice(nw) if nw and not spick else ''}\nsong={random.choice(sg) if sg and not nw and not spick else ''}\n")
 
 
 def main():
     global TZ
     ap = argparse.ArgumentParser()
-    ap.add_argument('mode', choices=['run', 'chat', 'letter', 'reply', 'memory', 'nudge', 'ping', 'rp', 'call', 'tick', 'apply', 'notify', 'status'])
+    ap.add_argument('mode', choices=['run', 'chat', 'letter', 'reply', 'memory', 'nudge', 'ping', 'rp', 'call', 'tick', 'apply', 'notify', 'status', 'widget', 'now', 'song'])
     ap.add_argument('--action', default='reply')
     ap.add_argument('patch', nargs='?')
     ap.add_argument('--date', default='')
@@ -1572,15 +1922,15 @@ def main():
         a.mode = 'nudge'            # tick 이 보내기로 정했거나(K=nudge:<캐릭터>), 요청 없는 실행 → 먼저 연락
         k = os.environ.get('K') or ''
         decided = k.split(':')[0] == 'nudge'
-        if k.split(':')[0] == 'status':
-            a.mode = 'status'
+        if k.split(':')[0] in ('status', 'now', 'song'):
+            a.mode = k.split(':')[0]
         use_char(k.split(':', 1)[1] if ':' in k else 'main')
     if a.mode == 'run':             # 사이트가 보낸 요청 (암호화돼 있어서 기록엔 무슨 요청인지 안 보임)
         try:
             q = json.loads(unseal(os.environ.get('Q') or ''))
         except Exception:
             sys.exit('요청을 풀지 못했어요. 사이트의 열쇠와 Secret VAULT_KEY 가 같은지 확인해 주세요.')
-        a.mode = q.get('mode') if q.get('mode') in ('chat', 'letter', 'reply', 'memory', 'ping', 'rp', 'call', 'status') else 'chat'
+        a.mode = q.get('mode') if q.get('mode') in ('chat', 'letter', 'reply', 'memory', 'ping', 'rp', 'call', 'status', 'now', 'song') else 'chat'
         a.action = str(q.get('action') or 'reply')
         a.date = str(q.get('date') or '')
         a.force = str(q.get('force')).lower() == 'true'
@@ -1598,6 +1948,9 @@ def main():
         use_char(patch_in.get('char'))
     if a.mode == 'tick':
         tick_all(a.out)
+        return
+    if a.mode == 'widget':                       # tick: 사이트에서 바꾼 날씨 · GPS 를 위젯 파일에
+        write_widget_all()
         return
     cfg = load(CONFIG, None) or {}
     try:
@@ -1617,11 +1970,16 @@ def main():
         if patch.get('ping'):
             return
         write(STORE, apply(load_store(), patch))
+        try:
+            write_widget_all()
+        except Exception as e:
+            print(f'[위젯 못 만듦] {type(e).__name__}')
         log('저장했어요.')
         return
     if not cfg:
         sys.exit(f'{CONFIG} 를 읽지 못했어요. 사이트 설정에서 먼저 저장해 주세요.')
     store = load_store()
+    use_gps(cfg, store)
     if a.mode == 'chat':
         patch = make_chat(store, cfg)
     elif a.mode == 'letter':
@@ -1638,6 +1996,12 @@ def main():
         patch = make_call(cfg, a.action)
     elif a.mode == 'status':
         patch = make_status(store, cfg)
+    elif a.mode == 'now':
+        use_gps(cfg, store)
+        patch = make_now(store, cfg)
+    elif a.mode == 'song':
+        use_gps(cfg, store)
+        patch = make_song(store, cfg)
     else:
         patch = make_memory(store, cfg, force=True)
     if patch and a.out:
