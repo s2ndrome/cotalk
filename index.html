@@ -146,8 +146,14 @@
 
   <!-- 편지 -->
   <section id="letters" class="view paper-bg" hidden>
-    <header class="top plain"><b>편지</b><button type="button" class="char-pick" hidden></button></header>
+    <header class="top plain"><div class="nt-seg"><button data-seg="letters" class="on">편지</button><button data-seg="todo">할 일</button></div><b>편지</b><button type="button" class="char-pick" hidden></button></header>
     <div class="scroll" id="letterList"></div>
+  </section>
+  <!-- 서로 할 일 (캐릭터마다 따로). 캐릭터 칸 · 내 칸, 서로 상대 칸에도 적을 수 있음 -->
+  <section id="todo" class="view td-view" hidden>
+    <header class="top plain"><div class="nt-seg"><button data-seg="letters">편지</button><button data-seg="todo" class="on">할 일</button></div><b>서로 할 일</b><button type="button" class="char-pick" hidden></button></header>
+    <div class="scroll" id="todoList"></div>
+    <div class="nt-bar td-bar"><button class="td-add" id="tdAdd"><svg viewBox="0 0 24 24" class="pg"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg>내 할 일 추가</button><span id="tdCount"></span></div>
   </section>
   <section id="letterView" class="view paper-bg" hidden>
     <header class="top plain"><button class="ic back" id="letterBack">‹</button><b id="letterTitle"></b><span></span></header>

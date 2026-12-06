@@ -161,6 +161,7 @@
     // ---------------------------------------------------------------- 선 아이콘 (픽토그램) — s2ndrome/t 와 같음
     var PG = {
         smile: '<circle cx="12" cy="12" r="9"/><path d="M8.5 14.5a4.5 4.5 0 0 0 7 0M9 10h.01M15 10h.01"/>',
+        todo: '<rect x="4" y="4" width="16" height="16" rx="5"/><path d="m8.5 12.2 2.4 2.4 4.6-5"/>',
         plus: '<path d="M12 6v12M6 12h12"/>',
         minus: '<path d="M6 12h12"/>',
         gift: '<rect x="3.5" y="9" width="17" height="11" rx="1.5"/><path d="M2.5 6.5h19v3h-19zM12 6.5V20M12 6.5C10.5 3.5 7 3.2 7.3 5.2c.3 1.4 3 1.3 4.7 1.3M12 6.5c1.5-3 5-3.3 4.7-1.3-.3 1.4-3 1.3-4.7 1.3"/>',
@@ -336,9 +337,9 @@
     var restorePage = null;
     function show(name) {
         tab = name;
-        ['setup', 'rooms', 'chat', 'rp', 'letters', 'letterView', 'settings'].forEach(function (v) { $('#' + v).hidden = true; });
+        ['setup', 'rooms', 'chat', 'rp', 'letters', 'letterView', 'todo', 'settings'].forEach(function (v) { $('#' + v).hidden = true; });
         $('#tabs').hidden = name === 'setup' || name === 'chat';     // 채팅방은 카톡처럼 전체 화면
-        var on = name === 'letterView' ? 'letters' : name === 'rooms' ? 'chat' : name;
+        var on = name === 'letterView' || name === 'todo' ? 'letters' : name === 'rooms' ? 'chat' : name;
         $$('#tabs button').forEach(function (b) { b.classList.toggle('on', b.dataset.tab === on); });
         $('#' + name).hidden = false;
         $('#drawer').hidden = true;
@@ -348,6 +349,7 @@
         $$('.char-pick').forEach(function (b) { b.hidden = charList.length < 2; b.textContent = (C('ai_name') || 'AI') + ' ▾'; });
         if (name === 'rp') { renderRp(); rpBottom(); rpFirst(); }
         if (name === 'letters') renderLetters();
+        if (name === 'todo') renderTodo();
         if (name === 'settings') { setPage = restorePage || null; restorePage = null; renderSettings(); }
         saveView();
     }
@@ -499,7 +501,7 @@
         try {
             var r = await Core.readJSON(CHAT, STORE0()); setStore(r.data);
             var c = await Core.readJSON(CONFIG, null); if (!draft) { cfg = c.data || {}; cfgExists = !!c.data; }
-            if (tab === 'chat') renderChat(); else if (tab === 'rooms') renderRooms(); else if (tab === 'rp') renderRp(); else if (tab === 'letters') renderLetters(); else if (tab === 'letterView' && openLetter) renderLetter(openLetter);
+            if (tab === 'chat') renderChat(); else if (tab === 'rooms') renderRooms(); else if (tab === 'rp') renderRp(); else if (tab === 'letters') renderLetters(); else if (tab === 'todo') renderTodo(); else if (tab === 'letterView' && openLetter) renderLetter(openLetter);
             header(); firstMessage(); checkIncoming(store.chat.slice(-3)); refreshRooms();
         } catch (e) { if (!quiet) fail(e); }
     }
@@ -509,9 +511,10 @@
         if (window.Stk) Stk.load();
         header();
         if (fresh || !cfgExists) { show('settings'); toast('먼저 이름·캐릭터·모델을 저장해 주세요', 3000); }
-        else if (!/[#&]c=/.test(location.hash) && (sv = lastView()) && sv.tab && ['rooms', 'chat', 'rp', 'letters', 'settings'].indexOf(sv.tab === 'letterView' ? 'letters' : sv.tab) >= 0) {   // 새로고침하면 보던 화면 그대로
+        else if (!/[#&]c=/.test(location.hash) && (sv = lastView()) && sv.tab && ['rooms', 'chat', 'rp', 'letters', 'todo', 'settings'].indexOf(sv.tab === 'letterView' ? 'letters' : sv.tab) >= 0) {   // 새로고침하면 보던 화면 그대로
             restorePage = sv.page || null; show(sv.tab === 'letterView' ? 'letters' : sv.tab); if (sv.tab === 'chat' || sv.tab === 'rooms') firstMessage();
         }
+        else if (/[#&]todo/.test(location.hash)) show('todo');      // 위젯에서 할 일을 눌러 들어옴
         else if (charList.length > 1 && !/[#&]c=/.test(location.hash)) { show('rooms'); firstMessage(); }
         else { show('chat'); firstMessage(); }
         if (location.hash) history.replaceState(null, '', location.pathname + location.search);
@@ -733,6 +736,10 @@
             vis = '';
         } else if (m._receipt) {
             body += receiptHTML(m);
+        } else if (TODO_RE.test(vis)) {
+            var tm = TODO_RE.exec(vis), tdone = tm[1] === '완료';
+            body += '<div class="bub todocard' + (tdone ? ' done' : '') + '" data-todo="1"><span class="ci">' + pg('todo') + '</span><span>' + (tdone ? '할 일 완료' : /^[네니]/.test(tm[1]) ? josa((C('user_name') || '나') + '의 할 일에 적어 줌') : '할 일에 추가') + '<small>' + esc(tm[2]) + '</small></span></div>';
+            vis = '';
         } else if (GIFT_RE.test(vis)) { body += giftHTML(m); vis = '';
         } else if (payOn() && PAY_RE.test(vis)) {
             body += payHTML(m, me, PAY_RE.exec(vis));
@@ -743,7 +750,7 @@
         else if (vis && m.tr && C('translate')) body += '<div class="bub txt">' + linkify(vis) + '<span class="tr">' + esc(m.tr) + '</span></div>';   // 번역: 말풍선 안, 원문 밑
         else if (vis) { var fxn = fxOf(m, vis); body += '<div class="bub txt' + (fxn === 'ink' && !inkShown[m.id] ? ' ink' : '') + '"' + (fxn ? ' data-fx="' + fxn + '" data-fxid="' + esc(m.id) + '"' : '') + '>' + linkify(vis) + (fxn === 'ink' ? '<i class="ink-dust"></i>' : '') + '</div>'; }
         if (m.audio) body += '<div class="bub voice" data-audio="' + esc(m.audio) + '"' + (m._url ? ' data-url="' + m._url + '"' : '') + '><span class="pl">▶</span><span class="wave"></span><span>' + dur(m.dur) + '</span></div>';
-        if (!m.img && !m.audio && !m.video && !vis && !m.call && !cm && !(window.Stk && Stk.is(visible(m.text))) && !SONG_RE.test(visible(m.text)) && !GIFT_RE.test(visible(m.text)) && !m._receipt && !PAY_RE.test(visible(m.text))) body += '<span class="ooc" title="두 번 누르면 원문">OOC</span>';
+        if (!m.img && !m.audio && !m.video && !vis && !m.call && !cm && !(window.Stk && Stk.is(visible(m.text))) && !SONG_RE.test(visible(m.text)) && !GIFT_RE.test(visible(m.text)) && !TODO_RE.test(visible(m.text)) && !m._receipt && !PAY_RE.test(visible(m.text))) body += '<span class="ooc" title="두 번 누르면 원문">OOC</span>';
         var unread = me && !m._receipt && m.at > (store.answered_upto || '') && m.at > readMark && !oocOnly(m.text);
         var meta = '<span class="meta">' + (unread && !isImsg() ? '<span class="one">1</span>' : '') + (m.fav ? '<span class="fav">♥</span>' : '') +
             (last ? '<span>' + timeLabel(m.at) + '</span>' : '') + '</span>';
@@ -792,6 +799,7 @@
         var rxb = e.target.closest('[data-rx]'); if (rxb) { var rm = store.chat.find(function (r) { return r.id === rxb.dataset.rx; }); if (rm) rxWho(rm); return; }
         var pc = e.target.closest('.bub.paycard'); if (pc) { payOpen(pc.dataset.pay); return; }
         var gc = e.target.closest('.bub.giftcard'); if (gc) { giftOpen(gc.dataset.gift); return; }
+        if (e.target.closest('.bub.todocard')) { show('todo'); return; }
         var sgc = e.target.closest('.bub.songcard'); if (sgc) { window.open(sgc.dataset.song, '_blank'); return; }
         var cc = e.target.closest('.bub.callcard');
         if (cc && !CALLS_ON) return;   // 통화 기능 꺼짐: 지난 통화 카드는 기록으로만
@@ -1520,6 +1528,7 @@
         if (m.call) return (m.call === 'face' ? '페이스톡' : '보이스톡') + (m.dur ? ' 해요 ' + dur(m.dur) : ' 취소');
         if (payOn() && PAY_RE.test(visible(m.text))) return '송금 ' + won(PAY_RE.exec(visible(m.text))[1]);
         if (GIFT_RE.test(visible(m.text))) return '🎁 선물 ' + giftOf(m).name;
+        if (TODO_RE.test(visible(m.text))) { var tq = TODO_RE.exec(visible(m.text)); return (tq[1] === '완료' ? '할 일 완료: ' : '할 일: ') + tq[2]; }
         if (CALL_RE.test(visible(m.text))) return '📞 ' + visible(m.text).replace(/[\[\]\s]/g, '');
         var v = visible(m.text);
         if (window.Stk && Stk.is(v)) return '이모티콘';
@@ -2234,6 +2243,7 @@
         try { setStore(await Core.modifyJSON(CHAT, STORE0(), fn, '송금')); } catch (e) {}
     }
     // ---------------------------------------------------------------- 선물하기 (카톡 선물하기 카드): [선물: 상품명 / 메시지] + row.gift {name, brand, msg, card, img}
+    var TODO_RE = /^\[\s*((?:내|네|니)?\s*할\s*일|완료)\s*[:：]\s*(.+?)\s*\]$/;
     var GIFT_RE = /^\[\s*선물\s*[:：]\s*([^\]\/|]+?)\s*(?:[\/|]\s*([^\]]*?))?\s*\]$/;
     var GIFT_CARDS = {
         basic: ['선물', '🎁', 'linear-gradient(160deg,#d6ecff,#a9d1ff)'], bday: ['생일 축하해', '🎂', 'linear-gradient(160deg,#ffe0ec,#ffb3cf)'],
@@ -2598,6 +2608,95 @@
     }
     $('#letterList').addEventListener('click', function (e) { var it = e.target.closest('[data-day]'); if (it) { openLetter = it.dataset.day; show('letterView'); $('#letterView').hidden = false; renderLetter(openLetter); } });
     $('#letterBack').onclick = function () { openLetter = null; show('letters'); };
+    // ---------------------------------------------------------------- 커플 할 일 (미리 알림처럼)
+    var tdShowDone = false, tdAdding = false;      // tdAdding: 'ai' | 'me' (어느 칸에 적는 중인지)
+    function tdWho(x) { return x.who || x.by || 'me'; }
+    function renderTodo() {
+        var all = store.todo || [], done = all.filter(function (x) { return x.done; });
+        done.sort(function (a, b) { return (b.done_at || '') < (a.done_at || '') ? -1 : 1; });
+        var a = C('ai_name') || 'AI', u = C('user_name') || '나', nm = function (k) { return k === 'ai' ? a : u; };
+        var row = function (x) {
+            var w = tdWho(x), meta = x.done ? whenShort(x.done_at) + ' 완료' : (x.by && x.by !== w ? nm(x.by) + '이(가) 적어 줌' : '');
+            if (x.done && tdShowDone) meta = nm(w) + ' · ' + meta;
+            return '<div class="td-row' + (x.done ? ' done' : '') + (w === 'ai' ? ' theirs' : '') + '" data-td="' + esc(x.id) + '"><button class="td-ck" aria-label="' + (x.done ? '안 한 걸로' : '완료') + '"></button>' +
+                '<div class="td-t"><span>' + esc(x.text) + '</span>' + (meta ? '<small>' + esc(josa(meta)) + '</small>' : '') + '</div></div>';
+        };
+        var today = new Date().toDateString();
+        var col = function (k) {
+            var items = all.filter(function (x) { return tdWho(x) === k && (!x.done || new Date(x.done_at).toDateString() === today); });
+            items.sort(function (p, q) { return (p.done ? 1 : 0) - (q.done ? 1 : 0); });
+            var left = items.filter(function (x) { return !x.done; }).length;
+            return '<div class="td-col ' + k + '"><div class="td-ch"><b>' + esc(k === 'ai' ? a : u + ' (나)') + '</b><small>' + (left ? left + '개 남음' : items.length ? '다 했어요' : '') + '</small>' +
+                '<button class="td-plus" data-add="' + k + '" aria-label="' + esc(nm(k)) + ' 칸에 적기">' + pg('plus') + '</button></div>' +
+                '<div class="nt-group td-group">' + items.map(row).join('') +
+                (tdAdding === k ? '<div class="td-row adding"><span class="td-ck"></span><div class="td-t"><input id="tdIn" maxlength="60" placeholder="' + esc(josa(k === 'ai' ? a + '이(가) 할 일 적어 주기' : '내 할 일')) + '" enterkeyhint="done"></div></div>' : '') +
+                (!items.length && tdAdding !== k ? '<div class="td-none">' + (k === 'ai' ? esc(josa(a + '이(가) 대화하다 자기 할 일을 적어요. 여기 적어 줘도 돼요')) : '할 일을 적어 보세요. ' + esc(josa(a + '도(이도)')) + ' 적어 줄 수 있어요') + '</div>' : '') +
+                '</div></div>';
+        };
+        var html = col('ai') + col('me');
+        var old = done.filter(function (x) { return new Date(x.done_at).toDateString() !== today; });
+        if (old.length) html += '<button class="td-dh" id="tdDh">지난 완료 ' + old.length + '<i class="' + (tdShowDone ? 'open' : '') + '">' + CHEV + '</i></button>' +
+            (tdShowDone ? '<div class="nt-group td-group">' + old.slice(0, 50).map(row).join('') + '</div>' : '');
+        $('#todoList').innerHTML = html;
+        var open = all.filter(function (x) { return !x.done; }).length;
+        $('#tdCount').textContent = open ? open + '개 남음' : '';
+        var inp = $('#tdIn');
+        if (inp) {
+            var who = tdAdding;
+            inp.focus();
+            var commit = function () { var v = inp.value.trim(); tdAdding = false; if (v) todoAdd(v, who); else renderTodo(); };
+            inp.onkeydown = function (e) { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); var v = inp.value.trim(); if (v) { todoAdd(v, who); tdAdding = who; renderTodo(); } else commit(); } };
+            inp.onblur = function () { setTimeout(function () { if (tdAdding && document.activeElement !== $('#tdIn')) commit(); }, 120); };
+        }
+        var dh = $('#tdDh'); if (dh) dh.onclick = function () { tdShowDone = !tdShowDone; renderTodo(); };
+    }
+    function josa(s) {    // '오빠이(가)' → '오빠가'
+        return String(s).replace(/([가-힣])(이\(가\)|도\(이도\))/g, function (m, ch, j) {
+            var bat = (ch.charCodeAt(0) - 0xac00) % 28 > 0;
+            return ch + (j === '이(가)' ? (bat ? '이' : '가') : '도');
+        });
+    }
+    function whenShort(at) {
+        if (!at) return '';
+        var d = new Date(at), t = new Date(), y = new Date(Date.now() - 864e5);
+        var same = function (a, b) { return a.toDateString() === b.toDateString(); };
+        return same(d, t) ? '오늘 ' + timeLabel(at) : same(d, y) ? '어제' : (d.getMonth() + 1) + '. ' + d.getDate() + '.';
+    }
+    async function todoSave(fn) {
+        fn(store); renderTodo();
+        try { setStore(await Core.modifyJSON(CHAT, STORE0(), fn, '할 일')); } catch (e) { fail(e); }
+        if (tab === 'todo') renderTodo();
+    }
+    function todoAdd(text, who) {
+        var x = { id: uid('t'), text: text.slice(0, 60), by: 'me', who: who || 'me', at: stamp(), done: false };
+        todoSave(function (d) { d.todo = d.todo || []; if (!d.todo.some(function (y) { return y.id === x.id; })) d.todo.push(x); });
+    }
+    $('#tdAdd').onclick = function () { tdAdding = 'me'; renderTodo(); };
+    $('#todoList').addEventListener('click', function (e) {
+        var pl = e.target.closest('[data-add]'); if (pl) { tdAdding = pl.dataset.add; renderTodo(); return; }
+        var r = e.target.closest('[data-td]'); if (!r) return;
+        var id = r.dataset.td, x = (store.todo || []).filter(function (y) { return y.id === id; })[0]; if (!x) return;
+        if (e.target.closest('.td-ck') && tdWho(x) === 'ai') { toast(josa((C('ai_name') || 'AI') + '이(가) 자기 할 일은 직접 체크해요'), 1800); return; }
+        if (e.target.closest('.td-ck')) {
+            var v = !x.done, at = stamp();
+            r.classList.toggle('done', v);
+            setTimeout(function () {
+                todoSave(function (d) { (d.todo || []).forEach(function (y) { if (y.id === id) { y.done = v; y.done_at = v ? at : ''; y.done_by = v ? 'me' : ''; } }); });
+            }, v ? 350 : 0);
+            return;
+        }
+        sheet('할 일', '<div class="fld"><input id="tdEdit" maxlength="60" value="' + esc(x.text) + '"></div>' +
+            '<div class="btns"><button class="btn small primary" id="tdSave">저장</button><button class="btn small danger" id="tdDel">지우기</button></div>');
+        $('#tdSave').onclick = function () {
+            var v = $('#tdEdit').value.trim(); $('#sheet').hidden = true; if (!v) return;
+            todoSave(function (d) { (d.todo || []).forEach(function (y) { if (y.id === id) y.text = v.slice(0, 60); }); });
+        };
+        $('#tdDel').onclick = function () {
+            $('#sheet').hidden = true;
+            todoSave(function (d) { d.todo = (d.todo || []).filter(function (y) { return y.id !== id; }); });
+        };
+    });
+    $$('.nt-seg button').forEach(function (b) { b.onclick = function () { show(b.dataset.seg); }; });
     async function getLetter(day, force) {
         if (letterBusy || !cfgReady()) return;
         letterBusy = true; if (tab === 'letters') renderLetters(); if (tab === 'letterView') renderLetter(day);
