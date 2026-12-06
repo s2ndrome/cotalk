@@ -1541,8 +1541,9 @@ def feed_block(store, cfg, n=4):
         likes = ', '.join(feed_who(cfg, x) for x in p.get('likes') or [])
         cm = p.get('comments') or []
         lines.append(f"- {p['at'][:16].replace('T', ' ')} {feed_who(cfg, p['by'])}: {clip(p.get('text') or '', 80)}{ph}" +
-                     (f" · 마음: {likes}" if likes else '') + (f" · 댓글 {len(cm)}개 (마지막: {feed_who(cfg, cm[-1]['by'])} \"{clip(cm[-1]['text'], 40)}\")" if cm else ''))
-    return head + '최근 게시물:\n' + '\n'.join(lines) + '\n\n'
+                     (f" · 마음: {likes}" if likes else '') + (f" · 댓글 {len(cm)}개 (마지막: {feed_who(cfg, cm[-1]['by'])} \"{clip(cm[-1]['text'], 40)}\")" if cm else '') +
+                     ''.join(f" · {C(cfg, 'ai_name')}(너)의 댓글: \"{clip(c['text'], 40)}\"" for c in cm[:-1] if c.get('by') == ak)[-200:])
+    return head + '최근 게시물 (여기 적힌 것만 실제로 있어. 여기 없는 댓글 · 마음은 아직 안 한 거야):\n' + '\n'.join(lines) + '\n\n'
 
 
 def post_due(store, cfg, t=None):
@@ -1619,9 +1620,16 @@ def profile_ref(cfg):
 
 
 def ask_json(cfg, sp, prompt, images=None):
-    text, model = gemini(models(cfg, 'light'), sp, prompt, think_level=think(cfg, 'chat'), images=images or None, **gen(cfg, 'chat'))
-    m = re.search(r'\{[\s\S]*\}', regex(cfg, text) or '')
-    return (json.loads(m.group(0)) if m else {}), model
+    for i in range(2):                    # JSON 이 깨져 오면 한 번 더
+        text, model = gemini(models(cfg, 'light'), sp, prompt, think_level=think(cfg, 'chat'), images=images or None, **gen(cfg, 'chat'))
+        m = re.search(r'\{[\s\S]*\}', regex(cfg, text) or '')
+        try:
+            d = json.loads(m.group(0)) if m else None
+        except ValueError:
+            d = None
+        if isinstance(d, dict) or i:
+            return (d if isinstance(d, dict) else {}), model
+        SPENT.clear()
 
 
 def peer_react(post, author_cfg):
@@ -1789,6 +1797,16 @@ def react_one(p, new_c, store, cfg, ak, box):
     return {'pid': p['id'], 'ak': ak, 'like': bool(d.get('like')) and p.get('by') != ak, 'comments': cm, 'upto': upto}
 
 
+def feed_due(store, wait=90):
+    """tick: 내 게시물 · 댓글에 아직 반응 안 했고, 앱이 먼저 처리할 틈(1분 반)이 지났으면 (앱을 바로 닫아도 알아서 반응)"""
+    shared = feed_shared()
+    cut = stamp(now() - timedelta(seconds=wait))
+    for p, new_c in feed_pending(feed_box(store), shared):
+        if max([p['at']] + [c['at'] for c in new_c]) <= cut:
+            return True
+    return False
+
+
 def make_feed(store, cfg):
     shared = feed_shared()
     box = feed_box(store)
@@ -1806,7 +1824,7 @@ def make_feed(store, cfg):
         return {'fs': False, 'feed_ai': res} if res else {}
     keep, calls = CHAR, 0
     for p, new_c in todo:
-        seen[p['id']] = max([p['at']] + [c['at'] for c in new_c])
+        n0 = len(res)
         for cid in responders(p, new_c, box):
             if calls >= 5:
                 break
@@ -1818,7 +1836,9 @@ def make_feed(store, cfg):
                 print(f'[피드 반응 못 함] {type(e).__name__}')
             finally:
                 use_char(keep)
-    return {'fs': True, 'feed_ai': res, 'feed_seen': seen}
+        if len(res) > n0:                 # 아무도 반응 못 했으면 다음 확인 때 다시
+            seen[p['id']] = max([p['at']] + [c['at'] for c in new_c])
+    return {'fs': True, 'feed_ai': res, 'feed_seen': seen} if res else {}
 
 
 def apply_feed(box, patch):
@@ -2706,7 +2726,7 @@ def make_status(store, cfg):
 def tick_all(out):
     """먼저 연락하기 확인: 캐릭터마다 보고, 보낼 캐릭터가 있으면 하나 고름 (한 번에 하나)"""
     global TZ
-    go, st, nw, sg, ps = [], [], [], [], []
+    go, st, nw, sg, ps, fr = [], [], [], [], [], []
     for cid in char_ids():
         use_char(cid)
         cfg = load(CONFIG, None) or {}
@@ -2728,6 +2748,8 @@ def tick_all(out):
                 nw.append(cid)
             elif song_due(store, cfg):
                 sg.append(cid)
+            if feed_due(store):
+                fr.append(cid)
         except Exception as e:
             print(f'[확인 실패] {type(e).__name__}')
     pick = random.choice(go) if go else ''
@@ -2736,7 +2758,8 @@ def tick_all(out):
         with open(out, 'a', encoding='utf-8') as f:
             f.write(f"go={'1' if pick else '0'}\nchar={pick}\nstatus={spick}\n"
                     f"now={random.choice(nw) if nw and not spick else ''}\nsong={random.choice(sg) if sg and not nw and not spick else ''}\n"
-                    f"post={random.choice(ps) if ps and not pick and not spick and not nw and not sg else ''}\n")
+                    f"post={random.choice(ps) if ps and not pick and not spick and not nw and not sg else ''}\n"
+                    f"feed={(fr[0] if fr and feed_shared() else random.choice(fr)) if fr else ''}\n")
 
 
 def main():
@@ -2754,7 +2777,7 @@ def main():
         a.mode = 'nudge'            # tick 이 보내기로 정했거나(K=nudge:<캐릭터>), 요청 없는 실행 → 먼저 연락
         k = os.environ.get('K') or ''
         decided = k.split(':')[0] == 'nudge'
-        if k.split(':')[0] in ('status', 'now', 'song', 'post'):
+        if k.split(':')[0] in ('status', 'now', 'song', 'post', 'feed'):
             a.mode = k.split(':')[0]
         use_char(k.split(':', 1)[1] if ':' in k else 'main')
     if a.mode == 'run':             # 사이트가 보낸 요청 (암호화돼 있어서 기록엔 무슨 요청인지 안 보임)

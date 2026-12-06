@@ -31,6 +31,7 @@ jobs:
             data/chars.json
             data/chars/*/chat.json
             data/chars/*/config.json
+            data/feed.json
             data/widget.json
           sparse-checkout-cone-mode: false
       - uses: actions/setup-python@v5
@@ -78,6 +79,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh workflow run ai.yml --ref main -f k=post:${{ steps.check.outputs.post }}
+      # 인스타: 내 게시물 · 댓글에 캐릭터가 아직 반응 안 했으면 (앱을 바로 닫아도)
+      - name: feed
+        continue-on-error: true
+        if: steps.check.outputs.feed != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run ai.yml --ref main -f k=feed:${{ steps.check.outputs.feed }}
       # 위젯 (Scriptable): 사이트에서 바꾼 날씨 · GPS 를 반영. 바뀐 게 있을 때만 올림
       - name: widget
         continue-on-error: true

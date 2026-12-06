@@ -2999,7 +2999,7 @@
             var links = fLinks(k);
             var html2 = '<div class="fp">' +
                 '<div class="fp-head">' + fRing(k, 'huge', false) +
-                '<div class="fp-stats"><span><b>' + mine.length + '</b>게시물</span><span><b>' + esc(pr.followers || '1') + '</b>팔로워</span><span><b>' + esc(pr.following || '1') + '</b>팔로잉</span></div></div>' +
+                '<div class="fp-stats"><span><b>' + mine.length + '</b>게시물</span>' + (function () { var c = fFollow(k); return c ? '<span><b>' + c[0] + '</b>팔로워</span><span><b>' + c[1] + '</b>팔로잉</span>' : ''; })() + '</div></div>' +
                 '<b class="fp-name">' + esc(fName(k)) + '</b>' +
                 (pr.category ? '<p class="fp-cat">' + esc(pr.category) + '</p>' : '') +
                 (pr.bio ? '<p class="fp-bio">' + esc(pr.bio) + '</p>' : '') +
@@ -3130,6 +3130,17 @@
         feedNeed = true; clearTimeout(feedTimer);
         feedTimer = setTimeout(function () { if (feedNeed && !feedBusy) feedRun('feed'); }, 4000);
     }
+    // 앱을 다시 열었을 때: 내 게시물 · 댓글에 아직 반응이 없으면 이어서 (5분마다 도는 확인도 따로 챙김)
+    function feedPend() {
+        var sh = fdShared();
+        return fdFeed().some(function (p) {
+            var seen = (sh ? p.seen_all : p.ai_at) || '';
+            return (p.by === 'me' && !seen) || (p.comments || []).some(function (c) { return c.by === 'me' && (c.at || '') > seen; });
+        });
+    }
+    function feedResume() { try { if (!feedBusy && !feedNeed && feedPend()) feedArm(); } catch (e) {} }
+    setTimeout(feedResume, 9000);
+    document.addEventListener('visibilitychange', function () { if (!document.hidden) setTimeout(feedResume, 3000); });
     async function feedRun(mode, k) {
         if (!cfgReady()) return;
         var who = mode === 'feed' ? (fdShared() ? '' : 'ai') : (k || charAk());
@@ -3199,7 +3210,6 @@
             f('feName', '이름', pr.name, fName(k)) + f('feHandle', '사용자 이름', pr.handle, fHandle(k)) + f('feBio', '소개', pr.bio, '소개를 써 보세요', true) +
             f('feCat', '카테고리', pr.category, '예: 사진가 · 대학생 · 바리스타') +
             '<label class="fe-row"><span>링크 (한 줄에 하나: 이름 주소)</span><textarea id="feLinks" rows="2" maxlength="400" placeholder="블로그 blog.example.com\nexample.com">' + esc(pr.links || pr.link || '') + '</textarea></label>' +
-            '<div class="fe-two">' + f('feFollowers', '팔로워', pr.followers, '1') + f('feFollowing', '팔로잉', pr.following, '1') + '</div>' +
             (isChar(k) ? '<button type="button" class="fe-ai" id="feAi">' + fi('spark') + esc(josa(fName(k) + '이(가) 직접 꾸미기')) + '<small>이름 · 사용자 이름 · 소개를 캐릭터가 써요</small></button>' : '') +
             '<button type="button" class="fd-share" id="feSave">완료</button></div>');
         $('#sheet').classList.add('fd-sheet'); encLoad($('#sheetBody'));
@@ -3215,7 +3225,7 @@
             if (file) { try { var up = await Core.uploadImage(file, 'feed'); photo = up.path; feedImgs[up.path] = up.url; } catch (e) { b.disabled = false; return fail(e); } }
             var v = {
                 name: $('#feName').value.trim().slice(0, 30), handle: $('#feHandle').value.trim().replace(/\s+/g, '').slice(0, 30), bio: $('#feBio').value.trim().slice(0, 150),
-                category: $('#feCat').value.trim().slice(0, 30), links: $('#feLinks').value.trim().slice(0, 400), link: '', followers: $('#feFollowers').value.trim().slice(0, 12), following: $('#feFollowing').value.trim().slice(0, 12), photo: photo
+                category: $('#feCat').value.trim().slice(0, 30), links: $('#feLinks').value.trim().slice(0, 400), link: '', photo: photo
             };
             $('#sheet').hidden = true;
             feedSave(function (d) { d.feed_prof = d.feed_prof || {}; d.feed_prof[k] = Object.assign({}, d.feed_prof[k] || {}, v); }, '프로필');
@@ -3402,6 +3412,12 @@
             feedRefresh().then(function () { ind.classList.remove('spin', 'ready'); ind.style.height = '0px'; });
         });
     })();
+    // 팔로워 · 팔로잉: 직접 정하지 않고 실제 관계로 셈. 같이 쓰는 피드면 나와 캐릭터 모두 서로 팔로우, 친구는 나만. 친구 계정 숫자는 모름 → 안 보임
+    function fFollow(k) {
+        if (fParse(k)) return null;
+        var n = fdShared() ? chars().length : 1, fr = friendList().length;
+        return k === 'me' ? [n + fr, n + fr] : [n, n];
+    }
     var feedTabTap = 0;
     $('#tabs [data-tab=feed]').addEventListener('click', function () {     // 피드 탭을 한 번 더 누르면 홈 맨 위로
         if (tab === 'feed' && Date.now() - feedTabTap > 300 && feedPage) { feedPage = null; feedStack = []; renderFeed(); }
