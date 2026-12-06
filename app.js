@@ -27,7 +27,7 @@
     var WEEK = '일월화수목금토';
 
     var DEF = {
-        ai_name: '', user_name: '', ai_photo: '', timezone: deviceTZ(), feed_auto: true, feed_img: false, feed_img_models: '',
+        ai_name: '', user_name: '', ai_photo: '', timezone: deviceTZ(), feed_auto: true, feed_img: false, feed_img_models: '', feed_look: '', feed_refs: [],
         ai_real_name: '', wg_name: '', now_auto: true, song_auto: true, loc_auto: false, weather_ai: '', weather_user: '', anniv: '',
         prompt: { main: '', character: '', scenario: '', first: '', user: '', style: '', examples: '', rules: '', format: '', note: '',
                   chat: '', letter: '', reply: '', photo: '', nudge: '' },
@@ -3781,7 +3781,10 @@
             '이미지 모델은 무료 한도가 없거나 아주 적을 수 있어요 (AI Studio 결제 · 버텍스 필요). 실패하면 사진 카드로 올라가요.</p>' +
             fld('feed_img_models', '이미지 모델', '한 줄에 하나, 위에서부터 시도. 비우면 기본 순서: 나노바나나 2.1 → 2 → Pro → 2 Lite → 처음 나노바나나', 'area', { ph: 'gemini-nano-banana-2.1\ngemini-3.1-flash-image' }) +
             fld('prompt.post', '게시물 쓰는 법', '비우면 기본 (일상 · SNS 말투 · 해시태그 0~3개)', 'area', { ph: '예: 사진은 주로 카페 · 하늘 · 고양이. 해시태그는 안 씀.' }) +
-            fld('prompt.feed', '댓글 쓰는 법', '비우면 기본', 'area', { ph: '예: 댓글엔 이모지를 자주 씀.' }) + '</details>'));
+            fld('prompt.feed', '댓글 쓰는 법', '비우면 기본', 'area', { ph: '예: 댓글엔 이모지를 자주 씀.' }) +
+            fld('feed_look', '{ai}의 고정 외형', 'AI 사진에 {ai}이(가) 나올 때 늘 이 모습으로 그려요. 게시물 사진 설명에도 써요.', 'area', { ph: '예: 20대 중반 한국인 남자, 키 180cm, 검은 단발 웨이브 머리, 쌍꺼풀 없는 눈, 왼쪽 눈 밑 점, 마른 체형, 주로 오버핏 니트 · 검은 슬랙스, 은색 반지' }) +
+            '<div class="fld"><span class="lbl">외형 참고 사진 <small class="cnt">최대 3장</small></span><p class="desc">얼굴 · 머리 · 분위기를 이 사진들과 같게 만들어요. 비우면 프사를 써요. 그림 · 애니 사진이어도 결과는 실사로 나와요.</p>' +
+            '<div class="ref-grid" id="refGrid"></div><input type="file" id="refIn" accept="image/*" multiple hidden></div>' + '</details>'));
 
         h.push('<details class="card"' + (cfgExists ? '' : ' open') + '><summary>AI 옵션<span class="sum-sub">모델 · 생각 · 샘플링 · 한도</span></summary>' +
             '<p class="desc">모델은 아래 목록에서 골라요. 목록에 없는 모델은 "예비 모델 · 직접 넣기"에 ID를 넣으면 돼요. 오푸스(Claude)는 버텍스로만 되고, 창의성·top_p·top_k가 적용되지 않아요.</p>' +
@@ -4298,6 +4301,28 @@
 
         // 프사
         $('#pickAv').onclick = function () { $('#avIn').click(); };
+        // 외형 참고 사진
+        var refDraw = async function () {
+            var g = $('#refGrid'); if (!g) return;
+            var list = (draft.feed_refs = Array.isArray(draft.feed_refs) ? draft.feed_refs : []);
+            g.innerHTML = list.map(function (p, i) { return '<div class="ref-it"><img alt="" data-ri="' + i + '"><button type="button" data-rx="' + i + '" aria-label="빼기">×</button></div>'; }).join('') +
+                (list.length < 3 ? '<button type="button" class="ref-add" id="refAdd">＋<small>사진 추가</small></button>' : '');
+            Array.prototype.forEach.call(g.querySelectorAll('[data-rx]'), function (b) { b.onclick = function () { draft.feed_refs.splice(+b.dataset.rx, 1); refDraw(); updateBar(); }; });
+            var ad = $('#refAdd'); if (ad) ad.onclick = function () { $('#refIn').click(); };
+            for (var i = 0; i < list.length; i++) { try { var u = await Core.imageURL(list[i]); var im = g.querySelector('[data-ri="' + i + '"]'); if (im && u) im.src = u; } catch (e) {} }
+        };
+        if ($('#refIn')) {
+            $('#refIn').onchange = async function () {
+                var fs = Array.from(this.files || []); this.value = '';
+                draft.feed_refs = Array.isArray(draft.feed_refs) ? draft.feed_refs : [];
+                for (var i = 0; i < fs.length && draft.feed_refs.length < 3; i++) {
+                    toast('사진 올리는 중…');
+                    try { var up = await Core.uploadImage(fs[i], 'ref'); draft.feed_refs.push(up.path); } catch (e) { fail(e); break; }
+                }
+                refDraw(); updateBar(); toast('저장을 눌러야 바뀌어요');
+            };
+            refDraw();
+        }
         $('#avIn').onchange = async function () {
             var f = this.files[0]; this.value = ''; if (!f) return;
             toast('프사 올리는 중…');
@@ -4443,7 +4468,7 @@
         if (!card) return toast('카드 정보가 없는 파일이에요', 3000);
         if (card.app === 'ai-talk') {   // 이 앱에서 내보낸 것
             var c = card.config || {};
-            Object.keys(c).forEach(function (k) { if (k !== 'ai_photo' && k in DEF) draft[k] = (typeof DEF[k] === 'object' && !Array.isArray(DEF[k])) ? Object.assign(clone(DEF[k]), c[k]) : c[k]; });
+            Object.keys(c).forEach(function (k) { if (k !== 'ai_photo' && k !== 'feed_refs' && k in DEF) draft[k] = (typeof DEF[k] === 'object' && !Array.isArray(DEF[k])) ? Object.assign(clone(DEF[k]), c[k]) : c[k]; });
         } else {
             var d = card.data || card, tv = function (s) { return String(s || '').replace(/\{\{\s*char\s*\}\}|<BOT>/gi, '{ai}').replace(/\{\{\s*user\s*\}\}|<USER>/gi, '{user}').trim(); };
             if (d.name) draft.ai_name = d.name;
@@ -4477,7 +4502,7 @@
         return JSON.parse(td.decode(Core.unb64(b)));
     }
     function exportCard() {
-        var c = clone(draft); delete c.ai_photo;
+        var c = clone(draft); delete c.ai_photo; delete c.feed_refs;
         var blob = new Blob([JSON.stringify({ app: 'ai-talk', version: 1, config: c }, null, 1)], { type: 'application/json' });
         var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = (draft.ai_name || 'character') + '.json'; a.click();
         setTimeout(function () { URL.revokeObjectURL(a.href); }, 2000);
