@@ -31,14 +31,14 @@
   --img-bubble: url(theme/rilakkuma/bubble.png);
   --img-bubble-me: url(theme/rilakkuma/bubble-me.png);
   --img-deco: url(theme/rilakkuma/dog.png);
-  --tab-chat: url(theme/rilakkuma/pict/tab-chat.png);
-  --tab-chat-on: url(theme/rilakkuma/pict/tab-chat-on.png);
-  --tab-letter: url(theme/rilakkuma/pict/tab-letter.png);
-  --tab-letter-on: url(theme/rilakkuma/pict/tab-letter-on.png);
-  --tab-set: url(theme/rilakkuma/pict/tab-set.png);
-  --tab-set-on: url(theme/rilakkuma/pict/tab-set-on.png);
-  --tab-rp: url(theme/rilakkuma/pict/tab-rp.png);
-  --tab-rp-on: url(theme/rilakkuma/pict/tab-rp-on.png);
+  --tab-chat: url(theme/rilakkuma/tab-chat.png);
+  --tab-chat-on: url(theme/rilakkuma/tab-chat-on.png);
+  --tab-letter: url(theme/rilakkuma/tab-letter.png);
+  --tab-letter-on: url(theme/rilakkuma/tab-letter-on.png);
+  --tab-set: url(theme/rilakkuma/tab-set.png);
+  --tab-set-on: url(theme/rilakkuma/tab-set-on.png);
+  --tab-rp: url(theme/rilakkuma/tab-rp.png);
+  --tab-rp-on: url(theme/rilakkuma/tab-rp-on.png);
 }
 :root[data-theme="kakao"] {
   --bg: #bacee0;
@@ -153,14 +153,14 @@
   --img-bubble: url(theme/monkey/bubble.png);
   --img-bubble-me: url(theme/monkey/bubble-me.png);
   --img-deco: url(theme/monkey/dog.png);
-  --tab-chat: url(theme/monkey/pict/tab-chat.png);
-  --tab-chat-on: url(theme/monkey/pict/tab-chat-on.png);
-  --tab-letter: url(theme/monkey/pict/tab-letter.png);
-  --tab-letter-on: url(theme/monkey/pict/tab-letter-on.png);
-  --tab-set: url(theme/monkey/pict/tab-set.png);
-  --tab-set-on: url(theme/monkey/pict/tab-set-on.png);
-  --tab-rp: url(theme/monkey/pict/tab-rp.png);
-  --tab-rp-on: url(theme/monkey/pict/tab-rp-on.png);
+  --tab-chat: url(theme/monkey/tab-chat.png);
+  --tab-chat-on: url(theme/monkey/tab-chat-on.png);
+  --tab-letter: url(theme/monkey/tab-letter.png);
+  --tab-letter-on: url(theme/monkey/tab-letter-on.png);
+  --tab-set: url(theme/monkey/tab-set.png);
+  --tab-set-on: url(theme/monkey/tab-set-on.png);
+  --tab-rp: url(theme/monkey/tab-rp.png);
+  --tab-rp-on: url(theme/monkey/tab-rp-on.png);
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body { margin: 0; height: 100%; background: var(--page); color: var(--text);
@@ -298,12 +298,14 @@ input, textarea, select { font: inherit; font-size: 16px; color: var(--text); }
 /* ---------------------------------------------------------------- 아래 탭 */
 .tabs { flex: none; display: flex; background: var(--bar); border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom); }
 .tabs button { flex: 1; border: 0; background: none; padding: 3px 0 4px; display: flex; flex-direction: column; align-items: center; gap: 0;
-  font-size: 10.5px; color: #888; }
-.tabs i { width: 36px; height: 36px; background: center / contain no-repeat; }
-.tabs .t-chat { background-image: var(--tab-chat); } .tabs .on .t-chat { background-image: var(--tab-chat-on); }
-.tabs .t-letter { background-image: var(--tab-letter); } .tabs .on .t-letter { background-image: var(--tab-letter-on); }
-.tabs .t-set { background-image: var(--tab-set); } .tabs .on .t-set { background-image: var(--tab-set-on); }
-.tabs .on { color: var(--text); font-weight: 600; }
+  font-size: 10.5px; color: #9a9a9a; gap: 2px; padding-top: 6px; }
+.tabs i { width: 54px; height: 30px; border-radius: 15px; display: grid; place-items: center; transition: background .2s; }
+.tabs i svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linejoin: round; stroke-linecap: round; }
+.tabs .on { color: var(--tab-on, var(--accent-strong)); font-weight: 600; }
+.tabs .on i { background: color-mix(in srgb, var(--tab-on, var(--accent-strong)) 13%, transparent); }
+.tabs .on i svg { fill: currentColor; }
+.tabs .on i svg .ln { stroke: var(--bar); fill: none; }
+.tabs .on i svg .ln[cx] { fill: var(--bar); stroke: none; }
 body.typing .tabs { display: none; }
 
 
@@ -359,7 +361,7 @@ details.card[open] > summary { margin-bottom: 10px; }
 .get-letter { width: 100%; padding: 12px; margin-bottom: 12px; }
 .paper { background: #fffdf7 repeating-linear-gradient(transparent 0 31px, var(--line2) 31px 32px); border-radius: 6px; padding: 32px 22px;
   line-height: 32px; font-size: 15.5px; color: #4d4d4d; white-space: pre-wrap; word-break: break-word; box-shadow: 0 2px 14px rgba(var(--ink-rgb), .18);
-  font-family: "Nanum Myeongjo", "AppleMyungjo", "Batang", serif; -webkit-touch-callout: none; }
+  font-family: "Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif; -webkit-touch-callout: none; }
 .paper .dt { display: block; text-align: right; color: var(--muted); font-size: 13px; line-height: 32px; }
 .thread { margin-top: 16px; }
 .reply { background: var(--card); border-radius: 14px; padding: 10px 12px; margin-bottom: 8px; white-space: pre-wrap; word-break: break-word; }
@@ -436,7 +438,6 @@ body.selecting .row.picked::after { background: #f08a8a; border-color: #f08a8a; 
 body.selecting .row.picked .bub, body.selecting .row.picked .pic { filter: drop-shadow(0 0 4px rgba(240, 138, 138, .7)); }
 
 /* ---------------------------------------------------------------- 행동 (롤플레이) */
-.tabs .t-rp { background-image: var(--tab-rp); } .tabs .on .t-rp { background-image: var(--tab-rp-on); }
 .rp-top { gap: 8px; }
 .rp-top .rp-sub { font-size: 12px; color: var(--sub); flex: 1; }
 .rp-list { padding: 8px 12px 16px; }
@@ -1035,7 +1036,7 @@ span.rw-av { display: grid; place-items: center; background: #dfe9f1; color: #5d
 .fx-layer { position: fixed; inset: 0; z-index: 45; pointer-events: none; }
 .fx-layer.inside { position: absolute; z-index: 0; }
 #fxPick { position: fixed; inset: 0; z-index: 46; background: rgba(242,242,247,.86); backdrop-filter: blur(22px); -webkit-backdrop-filter: blur(22px); display: flex; flex-direction: column; align-items: center; overflow: hidden;
-  padding-top: calc(env(safe-area-inset-top) + 30px); font-family: -apple-system, 'SF Pro Text', sans-serif; animation: rxFade .2s; }
+  padding-top: calc(env(safe-area-inset-top) + 30px); font-family: "Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif; animation: rxFade .2s; }
 #fxPick.screen { background: rgba(242,242,247,.96); }
 .fxp-title { position: relative; z-index: 1; margin: 0 0 12px; font-size: 17px; color: #6b6b70; }
 .fxp-seg { position: relative; z-index: 1; display: flex; border: 1px solid #8e8e93; border-radius: 8px; overflow: hidden; }
@@ -1305,7 +1306,7 @@ span.rw-av { display: grid; place-items: center; background: #dfe9f1; color: #5d
 .cs-ios .sheet-card header b { font-weight: 700; letter-spacing: -.3px; }
 .cs-ios .sheet-card header .ic { width: 30px; height: 30px; border-radius: 50%; background: #e3e3e8; color: #8a8a8e; display: grid; place-items: center; }
 .cs-ios .sheet-card header .ic svg { width: 16px; height: 16px; stroke-width: 2.6; }
-.cs-ios .sheet-body { padding: 0 16px 28px; font-family: -apple-system, "SF Pro Text", "Apple SD Gothic Neo", system-ui, sans-serif; color: #000; }
+.cs-ios .sheet-body { padding: 0 16px 28px; font-family: "Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif; color: #000; }
 .cs-ios .ig-intro { font-size: 13px; color: #6d6d72; margin: 2px 4px 14px; line-height: 1.45; }
 .cs-ios .ig { background: #fff; border-radius: 12px; overflow: hidden; margin-top: 10px; }
 .cs-ios .ig + .ig { margin-top: 10px; }
