@@ -27,7 +27,7 @@
     var WEEK = '일월화수목금토';
 
     var DEF = {
-        ai_name: '', user_name: '', ai_photo: '', timezone: deviceTZ(), feed_auto: true, feed_img: false, feed_img_models: '', feed_look: '', feed_refs: [], feed_lang: '', feed_tr: true,
+        ai_name: '', user_name: '', ai_photo: '', timezone: deviceTZ(), feed_auto: true, feed_img: false, feed_img_models: '', feed_look: '', feed_refs: [], chat_img: false, feed_lang: '', feed_tr: true,
         ai_real_name: '', wg_name: '', now_auto: true, song_auto: true, loc_auto: false, weather_ai: '', weather_user: '', anniv: '',
         prompt: { main: '', character: '', scenario: '', first: '', user: '', style: '', examples: '', rules: '', format: '', note: '',
                   chat: '', letter: '', reply: '', photo: '', nudge: '' },
@@ -749,6 +749,7 @@
             vis = '';
         } else if (window.Stk && Stk.is(vis)) { body += Stk.html(vis); vis = '';
         } else if (SONG_RE.test(vis)) { body += songHTML(m); vis = '';
+        } else if (!me && m.img && PHOTO_RE.test(vis)) { vis = '';      // 나노바나나로 만든 사진: 위에서 진짜 사진으로 보임
         } else if (!me && PHOTO_RE.test(vis)) body += '<div class="pic photo-card"><span class="cam">' + pg('camera') + '</span><span>' + esc(PHOTO_RE.exec(vis)[1]) + '</span></div>';
         else if (vis && m.tr && C('translate')) body += me
             ? '<div class="bub txt">' + linkify(m.tr) + '<span class="tr">' + esc(vis) + '</span></div>'      // 내 말: 번역(캐릭터 언어)이 크게, 내가 쓴 원문은 밑에 작게
@@ -3796,6 +3797,7 @@
             fld('feed_img', '{ai}의 게시물 사진을 AI로 진짜 그리기 (나노바나나)', '', 'chk') +
             '<p class="desc">끄면 어떤 사진인지 글로 보여 주는 사진 카드로 올려요. 켜면 Gemini 이미지 모델로 실제 사진을 만들어요. 프사가 있으면 {ai}이(가) 나오는 사진은 프사와 같은 사람으로 그려요. ' +
             '이미지 모델은 무료 한도가 없거나 아주 적을 수 있어요 (AI Studio 결제 · 버텍스 필요). 실패하면 사진 카드로 올라가요.</p>' +
+            fld('chat_img', '카톡에서 보내는 사진도 AI로 진짜 만들기', '{ai}이(가) 채팅에서 사진을 보낼 때 사진 카드 대신 실제 사진을 만들어 보내요. 답장이 10~30초쯤 늦어질 수 있고, 실패하면 사진 카드로 와요. 아래 이미지 모델 · 외형 · 참고 사진을 같이 써요.', 'chk') +
             fld('feed_img_models', '이미지 모델', '한 줄에 하나, 위에서부터 시도. 비우면 기본 순서: 나노바나나 2.1 → 2 → Pro → 2 Lite → 처음 나노바나나', 'area', { ph: 'gemini-nano-banana-2.1\ngemini-3.1-flash-image' }) +
             fld('prompt.post', '게시물 쓰는 법', '비우면 기본 (일상 · SNS 말투 · 해시태그 0~3개)', 'area', { ph: '예: 사진은 주로 카페 · 하늘 · 고양이. 해시태그는 안 씀.' }) +
             fld('prompt.feed', '댓글 쓰는 법', '비우면 기본', 'area', { ph: '예: 댓글엔 이모지를 자주 씀.' }) +
