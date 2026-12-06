@@ -750,7 +750,9 @@
         } else if (window.Stk && Stk.is(vis)) { body += Stk.html(vis); vis = '';
         } else if (SONG_RE.test(vis)) { body += songHTML(m); vis = '';
         } else if (!me && PHOTO_RE.test(vis)) body += '<div class="pic photo-card"><span class="cam">' + pg('camera') + '</span><span>' + esc(PHOTO_RE.exec(vis)[1]) + '</span></div>';
-        else if (vis && m.tr && C('translate')) body += '<div class="bub txt">' + linkify(vis) + '<span class="tr">' + esc(m.tr) + '</span></div>';   // 번역: 말풍선 안, 원문 밑
+        else if (vis && m.tr && C('translate')) body += me
+            ? '<div class="bub txt">' + linkify(m.tr) + '<span class="tr">' + esc(vis) + '</span></div>'      // 내 말: 번역(캐릭터 언어)이 크게, 내가 쓴 원문은 밑에 작게
+            : '<div class="bub txt">' + linkify(vis) + '<span class="tr">' + esc(m.tr) + '</span></div>';    // 캐릭터 말: 원문 밑에 한국어 번역
         else if (vis) { var fxn = fxOf(m, vis); body += '<div class="bub txt' + (fxn === 'ink' && !inkShown[m.id] ? ' ink' : '') + '"' + (fxn ? ' data-fx="' + fxn + '" data-fxid="' + esc(m.id) + '"' : '') + '>' + linkify(vis) + (fxn === 'ink' ? '<i class="ink-dust"></i>' : '') + '</div>'; }
         if (m.audio) body += '<div class="bub voice" data-audio="' + esc(m.audio) + '"' + (m._url ? ' data-url="' + m._url + '"' : '') + '><span class="pl">▶</span><span class="wave"></span><span>' + dur(m.dur) + '</span></div>';
         if (!m.img && !m.audio && !m.video && !vis && !m.call && !cm && !(window.Stk && Stk.is(visible(m.text))) && !SONG_RE.test(visible(m.text)) && !GIFT_RE.test(visible(m.text)) && !TODO_RE.test(visible(m.text)) && !m._receipt && !PAY_RE.test(visible(m.text))) body += '<span class="ooc" title="두 번 누르면 원문">OOC</span>';
@@ -2020,7 +2022,7 @@
                 '<input type="number" id="csLenMax" value="' + cv('rp.len_max', 1200) + '" step="50"> <span class="desc">(단위: 글자)</span></div></div>'
                 : row('단답 · 끊어 보내기', { off: '끄기', some: '가끔', often: '자주' }[cv('short_style', 'some')] || '가끔', '', '<select id="csShort" class="cs-select"><option value="off">끄기</option><option value="some">가끔</option><option value="often">자주</option></select>', 'csShortV') +
                   row('말풍선 최대 개수', cv('max_bubbles', 4), '상한일 뿐 매번 이만큼 오진 않아요.', range('csBub', 1, 8, 1, cv('max_bubbles', 4)), 'csBubV')) +
-            (rp ? '' : '<div class="cs-row"><div class="cs-head"><b>번역 보이기</b><input type="checkbox" id="csTr"' + (cv('translate', false) ? ' checked' : '') + '></div><p class="desc">캐릭터 말풍선 밑엔 한국어, 내 말풍선 밑엔 캐릭터 언어로 번역 (다음 답장부터)</p></div>') +
+            (rp ? '' : '<div class="cs-row"><div class="cs-head"><b>번역 보이기</b><input type="checkbox" id="csTr"' + (cv('translate', false) ? ' checked' : '') + '></div><p class="desc">캐릭터 말풍선 밑엔 한국어, 내 말풍선은 캐릭터 언어 번역이 크게, 내가 쓴 말은 밑에 작게 (다음 답장부터)</p></div>') +
             (rp ? '<div class="cs-row"><div class="cs-head"><b>유저 사칭</b><input type="checkbox" id="csImp"' + (cv('rp.impersonate', false) ? ' checked' : '') + '></div><p class="desc">켜면 캐릭터가 내 대사 · 행동까지 대신 써서 장면을 이어 가요. 한 번만 쓰고 싶으면 <b>!사칭</b>을 보내요.</p></div>' : '') +
             (rp ? '<div class="cs-row"><div class="cs-head"><b>상태창</b><input type="checkbox" id="csSt"' + (cv('rp.status', false) ? ' checked' : '') + '></div>' +
                 '<input type="text" class="cs-text" id="csStF" value="' + esc(cv('rp.status_fields', '호감도, 장소, 시간, 옷차림, 속마음')) + '" placeholder="호감도, 장소, 시간, 옷차림, 속마음">' +
@@ -3708,7 +3710,7 @@
             fld('prompt.examples', '말투 예시', '예시 대화 (선택)', 'area') +
             fld('lang', '기본 언어', '이 캐릭터가 메시지 · 편지 · 행동을 이 언어로 써요 (다음 답장부터). 내가 한국어로 보내도 이 언어로 답해요.', 'sel',
                 { options: [['ko', '한국어'], ['en', '영어 (English)'], ['ja', '일본어 (日本語)'], ['zh', '중국어 (中文)'], ['es', '스페인어 (Español)'], ['fr', '프랑스어 (Français)'], ['de', '독일어 (Deutsch)']] }) +
-            fld('translate', '번역 보이기', '켜면 다음 답장부터 캐릭터의 외국어 말풍선 밑에 한국어 번역이, 내 말풍선 밑에는 캐릭터 언어(한국어 캐릭터면 영어) 번역이 작게 나와요. 내 번역은 답장이 올 때 같이 붙어요. 번역에 AI를 한 번 더 써요.', 'chk') + '</details>');
+            fld('translate', '번역 보이기', '켜면 다음 답장부터 캐릭터의 외국어 말풍선 밑에 한국어 번역이, 내 말풍선은 캐릭터 언어(한국어 캐릭터면 영어) 번역이 크게, 내가 쓴 말이 밑에 작게 나와요. 내 번역은 답장이 올 때 같이 붙어요. 번역에 AI를 한 번 더 써요.', 'chk') + '</details>');
 
         // 3. 페르소나
         h.push('<details class="card"><summary>페르소나<span class="sum-sub">나에 대해</span></summary>' +

@@ -996,6 +996,32 @@ def unread_block(cfg, pending):
                      f"- 마지막 것만 보지 말고 전부 읽은 다음 답해. 각각에 대한 반응이 빠지지 않게 하되, 번호 매겨 하나씩 대답하지 말고 사람처럼 자연스럽게 한꺼번에.\n\n"))
 
 
+def tr_batch(cfg, texts, how):
+    """번역 여러 개 → 같은 순서의 목록 (못 한 건 None). 번호 붙인 JSON 으로 받아서 일부만 와도 씀.
+    생각은 짧게(low) · 글자 한도는 넉넉히: 생각 설정을 빼면 최신 모델은 길게 생각하다 한도를 다 써서 빈 답이 옴"""
+    out = [None] * len(texts)
+    src = json.dumps({str(i + 1): t for i, t in enumerate(texts)}, ensure_ascii=False)
+    prompt = (f"{how}\n*별표* 같은 표시와 이모티콘은 그대로 둬.\n"
+              '입력과 같은 번호를 키로 하는 JSON 객체 하나만 출력해. 예: {"1": "번역", "2": "번역"}. 다른 말은 쓰지 마.\n\n' + src)
+    for attempt in range(2):
+        try:
+            res, _ = gemini(models(cfg, 'light'), '너는 채팅 번역가야. 뜻 · 말투 · 감정을 살려 자연스럽게 옮겨.', prompt,
+                            max_tokens=8192, temperature=0.3, think_level='low')
+            m = re.search(r'\{[\s\S]*\}', res or '')
+            d = json.loads(m.group(0)) if m else {}
+            if isinstance(d, dict):
+                for i, t in enumerate(texts):
+                    v = d.get(str(i + 1))
+                    if out[i] is None and isinstance(v, str) and v.strip() and v.strip() != t.strip():
+                        out[i] = v.strip()
+        except (Exception, SystemExit) as e:          # 모델 문제 등으로 멈춰도 답장은 그대로
+            print(f'[번역 실패] {type(e).__name__}')
+            SPENT.clear()
+        if all(x is not None for x in out):
+            break
+    return out
+
+
 def add_translation(cfg, rows):
     """외국어 말풍선에 한국어 번역(r['tr'])을 붙임. 실패해도 답장은 그대로 (번역만 빠짐)"""
     if not cfg.get('translate'):
@@ -1004,20 +1030,10 @@ def add_translation(cfg, rows):
             and len(re.findall(r'[A-Za-z\u00c0-\u024f\u3040-\u30ff\u4e00-\u9fff]', r['text'])) > len(re.findall(r'[가-힣]', r['text']))]   # 영어 · 유럽어 · 일본어 · 중국어
     if not todo:
         return rows
-    src = json.dumps([r['text'] for r in todo], ensure_ascii=False)
-    prompt = ("아래 JSON 배열의 메시지들을 각각 자연스러운 한국어 구어체로 번역해. 채팅 말투와 감정, 반말/존댓말 느낌을 살려.\n"
-              "*별표* 같은 표시는 그대로 두고, 이모티콘도 그대로.\n"
-              f"입력과 같은 개수의 JSON 문자열 배열만 출력해. 다른 말은 쓰지 마.\n\n{src}")
-    try:
-        out, _ = gemini(models(cfg, 'light'), '너는 번역가야.', prompt, max_tokens=2048, temperature=0.3, think_level='off')
-        m = re.search(r'\[[\s\S]*\]', out or '')
-        arr = json.loads(m.group(0)) if m else []
-        if isinstance(arr, list) and len(arr) == len(todo):
-            for r, t in zip(todo, arr):
-                if isinstance(t, str) and t.strip() and t.strip() != r['text'].strip():
-                    r['tr'] = t.strip()
-    except (Exception, SystemExit) as e:          # 모델 문제 등으로 멈춰도 답장은 그대로
-        print(f'[번역 실패] {type(e).__name__}')
+    arr = tr_batch(cfg, [r['text'] for r in todo], '아래 메시지들을 각각 자연스러운 한국어 구어체로 번역해. 채팅 말투와 감정, 반말/존댓말 느낌을 살려.')
+    for r, t in zip(todo, arr):
+        if t:
+            r['tr'] = t
     return rows
 
 
@@ -1030,19 +1046,10 @@ def tr_fields(cfg, d, keys):
             and len(re.findall(r'[A-Za-z\u00c0-\u024f\u3040-\u30ff\u4e00-\u9fff]', d[k])) > len(re.findall(r'[가-힣]', d[k]))]
     if not todo:
         return d
-    src = json.dumps([d[k] for k in todo], ensure_ascii=False)
-    prompt = ("아래 JSON 배열의 짧은 글들을 각각 자연스러운 한국어로 번역해. 말투 · 감정을 살리고, 장소 이름은 한국어로 자연스럽게.\n"
-              f"입력과 같은 개수의 JSON 문자열 배열만 출력해. 다른 말은 쓰지 마.\n\n{src}")
-    try:
-        out, _ = gemini(models(cfg, 'light'), '너는 번역가야.', prompt, max_tokens=1024, temperature=0.3, think_level='off')
-        m = re.search(r'\[[\s\S]*\]', out or '')
-        arr = json.loads(m.group(0)) if m else []
-        if isinstance(arr, list) and len(arr) == len(todo):
-            tr = {k: t.strip() for k, t in zip(todo, arr) if isinstance(t, str) and t.strip() and t.strip() != d[k].strip()}
-            if tr:
-                d['tr'] = tr
-    except (Exception, SystemExit) as e:
-        print(f'[위젯 번역 실패] {type(e).__name__}')
+    arr = tr_batch(cfg, [d[k] for k in todo], '아래 짧은 글들을 각각 자연스러운 한국어로 번역해. 말투 · 감정을 살리고, 장소 이름은 한국어로 자연스럽게.')
+    tr = {k: t for k, t in zip(todo, arr) if t}
+    if tr:
+        d['tr'] = tr
     return d
 
 def translate_mine(cfg, rows):
@@ -1056,22 +1063,9 @@ def translate_mine(cfg, rows):
             and len(re.findall(r'[가-힣]', r['text'])) >= len(re.findall(r'[A-Za-z\u00c0-\u024f\u3040-\u30ff\u4e00-\u9fff]', r['text']))]
     if not todo:
         return {}
-    src = json.dumps([r['text'] for r in todo], ensure_ascii=False)
-    prompt = (f"아래 JSON 배열의 메시지들을 각각 자연스러운 {target} 채팅 말투로 번역해. 감정 · 친근함 · 반말 느낌을 살려.\n"
-              "ㅋㅋ · ㅠㅠ 같은 건 그 언어에서 자연스러운 표현(lol, haha 등)으로, 이모티콘은 그대로.\n"
-              f"입력과 같은 개수의 JSON 문자열 배열만 출력해. 다른 말은 쓰지 마.\n\n{src}")
-    out = {}
-    try:
-        res, _ = gemini(models(cfg, 'light'), '너는 번역가야.', prompt, max_tokens=2048, temperature=0.3, think_level='off')
-        m = re.search(r'\[[\s\S]*\]', res or '')
-        arr = json.loads(m.group(0)) if m else []
-        if isinstance(arr, list) and len(arr) == len(todo):
-            for r, t in zip(todo, arr):
-                if isinstance(t, str) and t.strip() and t.strip() != r['text'].strip():
-                    out[r['id']] = t.strip()
-    except (Exception, SystemExit) as e:
-        print(f'[내 메시지 번역 실패] {type(e).__name__}')
-    return out
+    arr = tr_batch(cfg, [r['text'] for r in todo], f"아래 메시지들을 각각 자연스러운 {target} 채팅 말투로 번역해. 감정 · 친근함 · 반말 느낌을 살려. "
+                   "ㅋㅋ · ㅠㅠ 같은 건 그 언어에서 자연스러운 표현(lol, haha 등)으로.")
+    return {r['id']: t for r, t in zip(todo, arr) if t}
 
 
 def make_chat(store, cfg):
