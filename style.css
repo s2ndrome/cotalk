@@ -31,14 +31,14 @@
   --img-bubble: url(theme/rilakkuma/bubble.png);
   --img-bubble-me: url(theme/rilakkuma/bubble-me.png);
   --img-deco: url(theme/rilakkuma/dog.png);
-  --tab-chat: url(theme/rilakkuma/tab-chat.png);
-  --tab-chat-on: url(theme/rilakkuma/tab-chat-on.png);
-  --tab-letter: url(theme/rilakkuma/tab-letter.png);
-  --tab-letter-on: url(theme/rilakkuma/tab-letter-on.png);
-  --tab-set: url(theme/rilakkuma/tab-set.png);
-  --tab-set-on: url(theme/rilakkuma/tab-set-on.png);
-  --tab-rp: url(theme/rilakkuma/tab-rp.png);
-  --tab-rp-on: url(theme/rilakkuma/tab-rp-on.png);
+  --tab-chat: url(theme/rilakkuma/pict/tab-chat.png);
+  --tab-chat-on: url(theme/rilakkuma/pict/tab-chat-on.png);
+  --tab-letter: url(theme/rilakkuma/pict/tab-letter.png);
+  --tab-letter-on: url(theme/rilakkuma/pict/tab-letter-on.png);
+  --tab-set: url(theme/rilakkuma/pict/tab-set.png);
+  --tab-set-on: url(theme/rilakkuma/pict/tab-set-on.png);
+  --tab-rp: url(theme/rilakkuma/pict/tab-rp.png);
+  --tab-rp-on: url(theme/rilakkuma/pict/tab-rp-on.png);
 }
 :root[data-theme="kakao"] {
   --bg: #bacee0;
@@ -153,14 +153,14 @@
   --img-bubble: url(theme/monkey/bubble.png);
   --img-bubble-me: url(theme/monkey/bubble-me.png);
   --img-deco: url(theme/monkey/dog.png);
-  --tab-chat: url(theme/monkey/tab-chat.png);
-  --tab-chat-on: url(theme/monkey/tab-chat-on.png);
-  --tab-letter: url(theme/monkey/tab-letter.png);
-  --tab-letter-on: url(theme/monkey/tab-letter-on.png);
-  --tab-set: url(theme/monkey/tab-set.png);
-  --tab-set-on: url(theme/monkey/tab-set-on.png);
-  --tab-rp: url(theme/monkey/tab-rp.png);
-  --tab-rp-on: url(theme/monkey/tab-rp-on.png);
+  --tab-chat: url(theme/monkey/pict/tab-chat.png);
+  --tab-chat-on: url(theme/monkey/pict/tab-chat-on.png);
+  --tab-letter: url(theme/monkey/pict/tab-letter.png);
+  --tab-letter-on: url(theme/monkey/pict/tab-letter-on.png);
+  --tab-set: url(theme/monkey/pict/tab-set.png);
+  --tab-set-on: url(theme/monkey/pict/tab-set-on.png);
+  --tab-rp: url(theme/monkey/pict/tab-rp.png);
+  --tab-rp-on: url(theme/monkey/pict/tab-rp-on.png);
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body { margin: 0; height: 100%; background: var(--page); color: var(--text);
