@@ -1787,3 +1787,9 @@ span.rw-av { display: grid; place-items: center; background: #dfe9f1; color: #5d
 .ref-it button { position: absolute; top: 4px; right: 4px; width: 22px; height: 22px; border-radius: 50%; border: 0; background: rgba(0,0,0,.55); color: #fff; font-size: 14px; line-height: 22px; padding: 0; }
 .ref-add { width: 76px; height: 76px; border-radius: 12px; border: 1.5px dashed #c7c7cc; background: transparent; color: #8e8e93; font-size: 20px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; }
 .ref-add small { font-size: 10.5px; }
+.fd-tr { display: block; margin-top: 2px; font-size: .86em; line-height: 1.35; color: #8e8e93; font-weight: 400; white-space: pre-wrap; }
+.fd-textpost .fd-tr { font-size: 13px; margin-top: 8px; opacity: .8; }
+.ff-cs { width: 100%; border: 0; background: none; text-align: left; font: inherit; color: inherit; gap: 10px; }
+.ff-cs .fd-av { flex: none; }
+.ff-cs > span { flex: 1; min-width: 0; }
+.ff-chev { font-style: normal; color: #c7c7cc; font-size: 20px; }

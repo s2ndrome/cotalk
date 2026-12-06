@@ -27,7 +27,7 @@
     var WEEK = '일월화수목금토';
 
     var DEF = {
-        ai_name: '', user_name: '', ai_photo: '', timezone: deviceTZ(), feed_auto: true, feed_img: false, feed_img_models: '', feed_look: '', feed_refs: [],
+        ai_name: '', user_name: '', ai_photo: '', timezone: deviceTZ(), feed_auto: true, feed_img: false, feed_img_models: '', feed_look: '', feed_refs: [], feed_lang: '', feed_tr: true,
         ai_real_name: '', wg_name: '', now_auto: true, song_auto: true, loc_auto: false, weather_ai: '', weather_user: '', anniv: '',
         prompt: { main: '', character: '', scenario: '', first: '', user: '', style: '', examples: '', rules: '', format: '', note: '',
                   chat: '', letter: '', reply: '', photo: '', nudge: '' },
@@ -2807,6 +2807,10 @@
             '<label><input type="radio" name="ffMode" value="shared"' + (fdShared() ? ' checked' : '') + '><b>같이 쓰는 피드</b><small>추천 · 모든 캐릭터가 한 피드에</small></label>' +
             '<label><input type="radio" name="ffMode" value="each"' + (fdShared() ? '' : ' checked') + '><b>캐릭터별 피드</b><small>캐릭터마다 나와 둘만</small></label></div>' +
             '<p class="ff-sub">방식마다 게시물은 따로 보관돼요. 바꿨다가 돌아와도 그대로 있어요.</p>' +
+            '<p class="ff-h">캐릭터별 인스타 설정</p><div class="ff-grp">' + (fdShared() ? chars() : [CUR]).map(function (id) {
+                var m = id === CUR ? { name: C('ai_name') } : charMeta[id] || {}, k = fdShared() ? id : 'ai';
+                return '<button type="button" class="ff-li ff-cs" data-fcs="' + esc(id) + '">' + fAv(k, 'sm') + '<span><b>' + esc(m.name || '캐릭터') + '</b><small>언어 · 자동 게시 · AI 사진 · 외형 · 쓰는 법</small></span><i class="ff-chev">›</i></button>';
+            }).join('') + '</div>' +
             '<p class="ff-h">내 피드 공유</p><div class="ff-grp">' +
             '<label class="ff-li"><span><b>친구에게 보여 주기</b><small>내 코드를 받은 사람만 볼 수 있어요</small></span>' + sw('ffOn', s.on) + '</label>' +
             (s.on ? '<label class="ff-li"><span><b>' + '캐릭터 계정도 같이' + '</b><small>끄면 내 게시물만 보여요</small></span>' + sw('ffAi', s.ai !== false) + '</label>' : '') + '</div>' +
@@ -2818,6 +2822,13 @@
             '<p class="ff-note">서로 코드를 넣어야 맞팔이에요. 같은 기능이 있는 사이트끼리는 t · cotalk · 다른 사람 사이트 상관없이 돼요. 친구 게시물은 피드를 열 때, 열어 두면 1분마다 새로 받아요.</p></div>';
         if (keep && !$('#sheet').hidden) $('#sheetBody').innerHTML = html; else { sheet('피드 설정 · 친구', html); $('#sheet').classList.add('fd-sheet'); }
         encLoad($('#sheetBody'));
+        $$('[data-fcs]').forEach(function (b) {
+            b.onclick = async function () {
+                $('#sheet').hidden = true;
+                if (!(await switchChar(b.dataset.fcs))) return;
+                show('settings'); renderSettings(); openSetPage('인스타 (피드)');
+            };
+        });
         $$('[name=ffMode]').forEach(function (r) {
             r.onchange = async function () {
                 var v = this.value;
@@ -3049,7 +3060,7 @@
         var likes = p.likes || [], liked = likes.indexOf('me') >= 0, cm = p.comments || [];
         var media = p.img || p.fimg ? '<div class="fd-pic" data-like="' + esc(p.id) + '"><img ' + (p.fimg ? 'data-fenc="' + esc(p.fimg) : 'data-enc="' + esc(p.img)) + '" alt=""></div>'
             : p.photo ? '<div class="fd-card" data-like="' + esc(p.id) + '">' + fi('cam') + '<p>' + esc(p.photo) + '</p><small>사진 설명</small></div>'
-            : '<div class="fd-textpost" data-like="' + esc(p.id) + '"><p>' + esc(p.text) + '</p></div>';
+            : '<div class="fd-textpost" data-like="' + esc(p.id) + '"><p>' + esc(p.text) + '</p>' + (p.tr ? '<span class="fd-tr">' + esc(p.tr) + '</span>' : '') + '</div>';
         var lk = '';
         if (likes.length) {
             var first = likes.indexOf('me') >= 0 && likes.length > 1 ? likes.filter(function (x) { return x !== 'me'; })[0] : likes[0];
@@ -3059,10 +3070,10 @@
         var cap = '';
         if (p.text && (p.img || p.fimg || p.photo)) {
             var long = p.text.length > 90 || (p.text.match(/\n/g) || []).length > 1, open = feedMore[p.id];
-            cap = '<p class="fd-cap' + (long && !open ? ' cut' : '') + '"><b data-prof="' + p.by + '">' + esc(fHandle(p.by)) + '</b> ' + linkify(p.text) + '</p>' +
+            cap = '<p class="fd-cap' + (long && !open ? ' cut' : '') + '"><b data-prof="' + p.by + '">' + esc(fHandle(p.by)) + '</b> ' + linkify(p.text) + (p.tr ? '<span class="fd-tr">' + esc(p.tr) + '</span>' : '') + '</p>' +
                 (long && !open ? '<button type="button" class="fd-moretxt" data-moretxt="' + esc(p.id) + '">더 보기</button>' : '');
         }
-        var prev = cm.slice(-2).map(function (c) { return '<p class="fd-cprev"><b data-prof="' + c.by + '">' + esc(fHandle(c.by)) + '</b> ' + esc(c.text) + '</p>'; }).join('');
+        var prev = cm.slice(-2).map(function (c) { return '<p class="fd-cprev"><b data-prof="' + c.by + '">' + esc(fHandle(c.by)) + '</b> ' + esc(c.text) + (c.tr ? '<span class="fd-tr">' + esc(c.tr) + '</span>' : '') + '</p>'; }).join('');
         return '<article class="fd-post" data-pid="' + esc(p.id) + '">' +
             '<header>' + fRing(p.by, 'sm', true) + '<b data-prof="' + p.by + '">' + esc(fHandle(p.by)) + '</b><button type="button" class="fd-more" data-more="' + esc(p.id) + '" aria-label="더 보기">' + fi('more') + '</button></header>' +
             media +
@@ -3087,10 +3098,10 @@
         var kids = function (id) { return cm.filter(function (c) { return c.id !== id && root(c).id === id; }); };
         var one = function (c, sub) {
             return '<div class="fc' + (sub ? ' sub' : '') + '" data-cid="' + esc(c.id) + '">' + fAv(c.by, 'sm') + '<div class="fc-b"><p class="fc-h"><b>' + esc(fHandle(c.by)) + '</b><span>' + fWhen(c.at) + '</span></p>' +
-                '<p class="fc-t">' + (sub && c.to && byId[c.to] && byId[c.to].by !== c.by ? '<em class="fc-at">@' + esc(fHandle(byId[c.to].by)) + '</em> ' : '') + esc(c.text) + '</p><button type="button" data-rep="' + esc(c.id) + '">답글 달기</button></div></div>';
+                '<p class="fc-t">' + (sub && c.to && byId[c.to] && byId[c.to].by !== c.by ? '<em class="fc-at">@' + esc(fHandle(byId[c.to].by)) + '</em> ' : '') + esc(c.text) + (c.tr ? '<span class="fd-tr">' + esc(c.tr) + '</span>' : '') + '</p><button type="button" data-rep="' + esc(c.id) + '">답글 달기</button></div></div>';
         };
         var list = [];
-        if (p.text && (p.img || p.fimg || p.photo)) list.push('<div class="fc cap">' + fAv(p.by, 'sm') + '<div class="fc-b"><p class="fc-h"><b>' + esc(fHandle(p.by)) + '</b><span>' + fWhen(p.at) + '</span></p><p class="fc-t">' + esc(p.text) + '</p></div></div>');
+        if (p.text && (p.img || p.fimg || p.photo)) list.push('<div class="fc cap">' + fAv(p.by, 'sm') + '<div class="fc-b"><p class="fc-h"><b>' + esc(fHandle(p.by)) + '</b><span>' + fWhen(p.at) + '</span></p><p class="fc-t">' + esc(p.text) + (p.tr ? '<span class="fd-tr">' + esc(p.tr) + '</span>' : '') + '</p></div></div>');
         tops.forEach(function (c) { list.push(one(c)); kids(c.id).forEach(function (k) { list.push(one(k, true)); }); });
         var busy = feedBusy && !feedPosting ? '<div class="fc typing">' + fAv(feedWho || charAk(), 'sm') + '<span class="dots"><i></i><i></i><i></i></span></div>' : '';
         var rep = feedReply && cm.filter(function (c) { return c.id === feedReply; })[0];
@@ -3777,6 +3788,9 @@
         // 인스타 (이 캐릭터)
         h.push(names('<details class="card"><summary>인스타 (피드)<span class="sum-sub">' + (draft.feed_auto ? '캐릭터도 올림' : '나만 올림') + (draft.feed_img ? ' · AI 사진' : '') + '</span></summary>' +
             '<p class="desc">아래 탭의 <b>피드</b>는 인스타처럼 게시물 · 마음 · 댓글 · 답글을 주고받아요. 피드 방식(같이 쓰는 피드 / 캐릭터별 피드)과 친구 팔로우는 피드 위의 사람＋ 버튼에서 바꿔요. 아래는 {ai} 설정이에요.</p>' +
+            fld('feed_lang', '인스타 언어', '{ai}의 게시물 · 댓글 · 답글 · 프로필을 이 언어로 써요. 비우면 기본 언어(캐릭터 탭)를 따라가요.', 'sel',
+                { options: [['', '기본 언어 따라가기'], ['ko', '한국어'], ['en', '영어 (English)'], ['ja', '일본어 (日本語)'], ['zh', '중국어 (中文)'], ['es', '스페인어 (Español)'], ['fr', '프랑스어 (Français)'], ['de', '독일어 (Deutsch)']] }) +
+            fld('feed_tr', '외국어면 한국어 번역 같이 보기', '게시물 글 · 댓글 밑에 작게 나와요', 'chk') +
             fld('feed_auto', '{ai}도 알아서 게시물 올리기 (하루 0~2개쯤, 밤엔 안 올림)', '', 'chk') +
             fld('feed_img', '{ai}의 게시물 사진을 AI로 진짜 그리기 (나노바나나)', '', 'chk') +
             '<p class="desc">끄면 어떤 사진인지 글로 보여 주는 사진 카드로 올려요. 켜면 Gemini 이미지 모델로 실제 사진을 만들어요. 프사가 있으면 {ai}이(가) 나오는 사진은 프사와 같은 사람으로 그려요. ' +

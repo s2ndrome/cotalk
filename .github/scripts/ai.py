@@ -144,7 +144,7 @@ def clip(s, n):
 
 # ---------------------------------------------------------------- 설정 (data/config.json — 설정 화면에서 고침)
 DEFAULTS = {
-    'feed_auto': True, 'feed_img': False, 'feed_img_models': '', 'feed_look': '', 'feed_refs': [],
+    'feed_auto': True, 'feed_img': False, 'feed_img_models': '', 'feed_look': '', 'feed_refs': [], 'feed_lang': '', 'feed_tr': True,
     'ai_name': 'AI', 'user_name': '나', 'timezone': 'Asia/Seoul',
     'ai_real_name': '', 'wg_name': '', 'now_auto': True, 'song_auto': True, 'loc_auto': False, 'weather_ai': '', 'weather_user': '', 'anniv': '',
     'prompt': {},
@@ -1441,7 +1441,7 @@ FEEDF = 'data/feed.json'
 FEED_MAX = 300
 IMG_MODELS = ['gemini-nano-banana-2.1', 'gemini-3.1-flash-image', 'gemini-3-pro-image', 'gemini-3.1-flash-lite-image', 'gemini-2.5-flash-image']
 POST_RULE = ('{ai}이(가) {where}에 게시물을 하나 올려. 지금 시각 · 날씨 · 하는 일 · 최근 대화에 어울리는 일상 '
-             '(먹은 것, 간 곳, 본 것, 셀카, {user} 생각, 같이 한 일 등). 꾸며 낸 티가 나지 않게, 진짜 사람이 올리는 것처럼.\n'
+             '(먹은 것, 간 곳, 본 것, 산 것, 풍경, {user} 생각, 같이 한 일 등). 꾸며 낸 티가 나지 않게, 진짜 사람이 올리는 것처럼.\n'
              '- caption: 게시물 글. 1~3문장, SNS 말투. 해시태그는 0~3개 (안 써도 됨).\n'
              '- photo: 같이 올린 사진(실제 폰 카메라로 찍은 실사 사진. 그림 · 일러스트 · 애니 아님)이 어떤 사진인지 한 문장으로 (찍은 대상 · 구도 · 분위기 · 빛). 사람이 나오면 누가 어떻게 나오는지도.\n'
              '- 예전 게시물과 주제 · 문장이 비슷하면 안 돼.\n'
@@ -1472,6 +1472,30 @@ def part_of_day(h):
 
 
 _FMODE = []
+
+
+def feed_lang(cfg):
+    """인스타에 쓰는 언어: 설정의 '인스타 언어', 비우면 캐릭터 기본 언어"""
+    v = str(cfg.get('feed_lang') or cfg.get('lang') or 'ko')
+    return v if v in LANGS else 'ko'
+
+
+def feed_lang_rule(cfg):
+    lang = feed_lang(cfg)
+    if lang == 'ko':
+        if str(cfg.get('lang') or 'ko') != 'ko':
+            return '\n- 인스타 게시물 · 댓글 · 프로필은 한국어로 써 (평소 대화 언어와 상관없이).'
+        return ''
+    n = LANGS[lang]
+    return (f'\n- 언어 (가장 중요): 인스타 게시물 글 · 댓글 · 답글 · 프로필 이름과 소개는 전부 {n}로만 써. '
+            f'다른 사람 글이 한국어여도 {n}로. 해시태그도 {n}로. JSON 키 이름과 photo(사진 설명)는 그대로 둬도 돼.')
+
+
+def feed_tr(cfg, texts):
+    """인스타가 외국어면 한국어 번역 (설정에서 끌 수 있음) → 같은 순서 목록 (없으면 None)"""
+    if feed_lang(cfg) == 'ko' or cfg.get('feed_tr') is False or not texts:
+        return [None] * len(texts)
+    return tr_batch(cfg, texts, '아래 인스타 글 · 댓글들을 각각 자연스러운 한국어로 번역해. 말투 · 감정 · 해시태그 느낌을 살려.')
 
 
 def feed_shared():
@@ -1574,13 +1598,17 @@ def img_models(cfg):
     return list(dict.fromkeys(out or IMG_MODELS))
 
 
-def gemini_image(cfg, desc, ref=None):
+def gemini_image(cfg, desc, ref=None, person=True):
     """나노바나나 등 Gemini 이미지 모델로 사진 한 장 → (bytes, 모델) | (None, '')"""
     if os.environ.get('AI_MOCK'):
         return (base64.b64decode(os.environ['AI_MOCK_IMG']), 'mock') if os.environ.get('AI_MOCK_IMG') else (None, '')
     name = C(cfg, 'ai_name')
     look = str(C(cfg, 'feed_look') or '').strip()
     parts = [{'text': IMG_RULE.replace('{desc}', desc)}]
+    if not person:                  # 후면 카메라 사진: 찍는 사람은 안 나옴, 외형 · 참고 사진도 안 씀
+        parts = [{'text': 'Shot with the phone\'s REAR camera by the person posting. The photographer does not appear in the photo (at most a hand). '
+                          'Do not add any person unless the scene explicitly describes one.'}] + parts
+        look = ''
     if look:
         parts = [{'text': f"Fixed appearance of {name} (always keep exactly this when {name} appears in the photo): {look[:800]}"}] + parts
     refs = ref if isinstance(ref, list) else ([ref] if ref else [])
@@ -1662,17 +1690,36 @@ def peer_react(post, author_cfg):
             use_char(cid)
             ocfg, ost = char_cfg(cid), load_store()
             prompt = (f"# 기억\n{memory(ost)}\n\n# 게시물 ({C(author_cfg, 'ai_name')})\n글: {post.get('text') or '(없음)'}\n사진: {post.get('photo') or '(없음)'}\n\n"
-                      f"# 할 일\n{names(ocfg, PEER_RULE.replace('{where}', feed_where(ocfg)).replace('{who}', C(author_cfg, 'ai_name')))}\n" + note(ocfg))
+                      f"# 할 일\n{names(ocfg, PEER_RULE.replace('{where}', feed_where(ocfg)).replace('{who}', C(author_cfg, 'ai_name')))}{feed_lang_rule(ocfg)}\n" + note(ocfg))
             d, _ = ask_json(ocfg, system_prompt(ocfg, ''), prompt)
             txt = clip(re.sub(r'\s+', ' ', str(d.get('text') or d.get('_raw') or '')).strip(), 300)
             if txt:
-                post['comments'].append({'id': new_id('c'), 'by': cid, 'text': txt, 'at': stamp()})
+                tr = feed_tr(ocfg, [txt])[0]
+                post['comments'].append({'id': new_id('c'), 'by': cid, 'text': txt, 'at': stamp(), **({'tr': tr} if tr else {})})
             if d.get('like') and cid not in post['likes']:
                 post['likes'].append(cid)
         except (SystemExit, Exception) as e:
             print(f'[다른 캐릭터 반응 못 함] {type(e).__name__}')
         finally:
             use_char(keep)
+
+
+# 게시물 사진 종류: 셀카만 계속 올리지 않게 골고루 (최근 2개와 같은 종류는 피함). (키, 설명, 비중, 캐릭터가 나오는지)
+SHOTS = [
+    ('scene', '후면 카메라로 찍은 풍경 · 하늘 · 거리 · 노을 · 창밖 사진. 사람은 안 나오고 찍는 {ai}도 안 나와', 3, False),
+    ('food', '후면 카메라로 찍은 음식 · 음료 · 디저트 사진 (위에서 또는 비스듬히. 손 정도만 살짝 나와도 됨)', 3, False),
+    ('thing', '후면 카메라로 찍은 물건 사진: 책상 위 · 산 것 · 책 · 소품 · 꽃다발 등 (사람 안 나옴)', 2, False),
+    ('place', '후면 카메라로 찍은 장소 사진: 카페 · 가게 · 방 · 전시 · 공연 · 운동하는 곳 등 (얼굴 안 나옴)', 2, False),
+    ('nature', '후면 카메라로 찍은 동물 · 꽃 · 나무 · 바다 같은 자연 사진', 1, False),
+    ('selfie', '{ai}의 셀카나 거울 셀카 (얼굴이 나옴)', 1.5, True),
+    ('other', '다른 사람이 찍어 준 {ai}의 사진 (전신 · 옆모습 · 뒷모습 등)', 1, True),
+]
+
+
+def pick_shot(olds):
+    recent = [p.get('shot') for p in olds[-2:]]
+    pool = [x for x in SHOTS if x[0] not in recent] or SHOTS
+    return random.choices(pool, weights=[x[2] for x in pool])[0]
 
 
 def make_post(store, cfg):
@@ -1683,6 +1730,7 @@ def make_post(store, cfg):
     retry = dict(base, feed_next=stamp(t + timedelta(hours=3)))
     olds = [p for p in feed_list(feed_box(store)) if p.get('by') == ak]
     old_block = '\n'.join(f"- {p['at'][:10]} {clip(p.get('text') or '', 60)} (사진: {clip(p.get('photo') or '', 40)})" for p in reversed(olds[-15:])) or '(없음 — 이번이 처음)'
+    shot = pick_shot(olds)
     nw = store.get('now') or {}
     now_line = ' · '.join(x for x in (nw.get('doing'), nw.get('place'), nw.get('mood')) if x)
     when = f"{date_label(day)} {part_of_day(t.hour)} {t.strftime('%H:%M')}" + (' (주말)' if t.weekday() >= 5 else ' (평일)')
@@ -1690,8 +1738,9 @@ def make_post(store, cfg):
               (f"# 지금 {C(cfg, 'ai_name')}의 모습\n{now_line}\n\n" if now_line else '') +
               f"# 기억\n{memory(store)}\n\n# 최근 대화\n{history(store, cfg, 20, 3) or '(최근 대화 없음)'}\n\n" +
               (f"# {C(cfg, 'ai_name')}의 고정 외형 (사진에 {C(cfg, 'ai_name')}이(가) 나오면 이 모습 그대로)\n{clip(str(C(cfg, 'feed_look')), 800)}\n\n" if str(C(cfg, 'feed_look') or '').strip() else '') +
+              f"# 이번 사진 종류 (꼭 이렇게)\n{names(cfg, shot[1])}. 지금 상황 · 하는 일에 어울리는 구체적인 장면으로. photo 설명도 이 종류에 맞게.\n\n" +
               f"# 예전에 올린 게시물 (최근 것이 위) — 이것들과 비슷하면 안 됨\n{old_block}\n\n"
-              f"# 할 일\n{names(cfg, P_plus(cfg, 'post', POST_RULE).replace('{where}', feed_where(cfg)))}\n" + note(cfg))
+              f"# 할 일\n{names(cfg, P_plus(cfg, 'post', POST_RULE).replace('{where}', feed_where(cfg)))}{feed_lang_rule(cfg)}\n" + note(cfg))
     sp = system_prompt(cfg, scan_text(store, cfg))
     d, model = {}, ''
     for _ in range(2):
@@ -1708,10 +1757,13 @@ def make_post(store, cfg):
     if not cap and not desc:
         print('[게시물 못 올림] 빈 답이거나 예전 것과 너무 비슷함')
         return retry
-    post = {'id': new_id('p'), 'by': ak, 'at': stamp(t), 'text': cap, 'photo': desc, 'likes': [], 'comments': [], 'model': model}
+    post = {'id': new_id('p'), 'by': ak, 'at': stamp(t), 'text': cap, 'photo': desc, 'likes': [], 'comments': [], 'model': model, 'shot': shot[0]}
+    tr = feed_tr(cfg, [cap])[0] if cap else None
+    if tr:
+        post['tr'] = tr
     out = dict(base, post_new=post, feed_next=post_next(t))
     if C(cfg, 'feed_img') and desc:
-        img, im = gemini_image(cfg, desc, profile_ref(cfg))
+        img, im = gemini_image(cfg, desc, profile_ref(cfg) if shot[3] else None, person=shot[3])
         if img:
             p = 'data/images/feed/' + os.urandom(10).hex() + '.enc'
             post.update(img=p, img_model=im)
@@ -1727,7 +1779,7 @@ def make_feedprof(store, cfg):
     cur = (feed_box(store).get('feed_prof') or {}).get(ak) or {}
     prompt = (f"# 기억\n{memory(store)}\n\n# 최근 대화\n{history(store, cfg, 20, 7) or '(최근 대화 없음)'}\n\n" + feed_block(store, cfg, 5) +
               f"# 지금 프로필\n이름: {cur.get('name') or '(없음)'} / 사용자 이름: {cur.get('handle') or '(없음)'} / 소개: {cur.get('bio') or '(없음)'}\n\n"
-              f"# 할 일\n{names(cfg, PROF_RULE.replace('{where}', feed_where(cfg)))}\n" + note(cfg))
+              f"# 할 일\n{names(cfg, PROF_RULE.replace('{where}', feed_where(cfg)))}{feed_lang_rule(cfg)}\n" + note(cfg))
     try:
         d, _ = ask_json(cfg, system_prompt(cfg, scan_text(store, cfg)), prompt)
     except (SystemExit, Exception) as e:
@@ -1801,7 +1853,7 @@ def react_one(p, new_c, store, cfg, ak, box):
               f"# 기억\n{memory(store)}\n\n# 최근 대화\n{history(store, cfg, 12, 2) or '(최근 대화 없음)'}\n\n"
               f"# 게시물 (올린 사람: {who(p['by'])}, {p['at'][:16].replace('T', ' ')})\n글: {p.get('text') or '(글 없음)'}\n사진: {ph}\n마음: {likes}\n\n"
               f"# 댓글 (오래된 것부터, [id] 이름: 내용)\n{cms}\n\n# 새로 온 것 (여기에 반응)\n" + fix_josa('\n'.join(news)) + '\n\n'
-              f"# 할 일\n{names(cfg, P_plus(cfg, 'feed', FEED_RULE).replace('{where}', feed_where(cfg)))}\n" + note(cfg))
+              f"# 할 일\n{names(cfg, P_plus(cfg, 'feed', FEED_RULE).replace('{where}', feed_where(cfg)))}{feed_lang_rule(cfg)}\n" + note(cfg))
     d, _ = ask_json(cfg, system_prompt(cfg, scan_text(store, cfg)), prompt, imgs)
     if d.get('_raw'):
         d = {'like': True, 'comments': [{'to': new_c[-1]['id'] if new_c else '', 'text': d['_raw']}]}
@@ -1812,6 +1864,9 @@ def react_one(p, new_c, store, cfg, ak, box):
         if txt:
             to = str(c.get('to') or '').strip().strip('[]')
             cm.append({'id': new_id('c'), 'by': ak, 'text': txt, 'at': stamp(), **({'to': to} if to in ids else {})})
+    for c, tr in zip(cm, feed_tr(cfg, [c['text'] for c in cm])):
+        if tr:
+            c['tr'] = tr
     upto = max([p['at']] + [c['at'] for c in new_c])
     return {'pid': p['id'], 'ak': ak, 'like': bool(d.get('like')) and p.get('by') != ak, 'comments': cm, 'upto': upto}
 
