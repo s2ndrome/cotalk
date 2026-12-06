@@ -162,6 +162,11 @@
   </section>
 
   <!-- 설정 -->
+  <section id="feed" class="view fd-view" hidden>
+    <header class="top plain fd-top" id="feedTop"></header>
+    <div class="scroll" id="feedList"></div>
+  </section>
+
   <section id="settings" class="view paper-bg" hidden>
     <header class="top plain set-top">
       <button class="set-back" id="setBack" hidden aria-label="뒤로"><svg viewBox="0 0 24 24" class="pg"><path d="M19 12H5M11 6l-6 6 6 6"/></svg></button>
@@ -178,6 +183,7 @@
     <button data-tab="chat"><i class="t-chat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4.5c-4.7 0-8.5 3.1-8.5 7 0 2.3 1.3 4.3 3.4 5.6l-.7 3 3.3-1.8c.8.2 1.6.3 2.5.3 4.7 0 8.5-3.1 8.5-7s-3.8-7.1-8.5-7.1z"/></svg></i><span>채팅</span><em class="badge" id="tabBadge" hidden></em></button>
     <button data-tab="rp"><i class="t-rp"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8.5" r="3.2"/><path d="M3.5 19.5c.4-3.2 2.7-5.3 5.5-5.3s5.1 2.1 5.5 5.3z"/><circle cx="16.5" cy="9.3" r="2.6"/><path d="M15.2 14.4c.4-.1.8-.1 1.3-.1 2.4 0 4.3 1.8 4.6 4.6h-4.4"/></svg></i><span>행동</span></button>
     <button data-tab="letters"><i class="t-letter"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5.5" width="17" height="13" rx="2.5"/><path class="ln" d="M4.5 7.5l7.5 5.5 7.5-5.5"/></svg></i><span>편지</span></button>
+    <button data-tab="feed"><i class="t-feed"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="17" height="17" rx="5.5"/><path class="ln" d="M12 16.6s-4-2.4-4-5.2a2.1 2.1 0 0 1 4-1 2.1 2.1 0 0 1 4 1c0 2.8-4 5.2-4 5.2z"/></svg></i><span>피드</span></button>
     <button data-tab="settings"><i class="t-set"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5l1.6 1.9 2.4-.5.8 2.3 2.3.8-.5 2.4 1.9 1.6-1.9 1.6.5 2.4-2.3.8-.8 2.3-2.4-.5L12 20.5l-1.6-1.9-2.4.5-.8-2.3-2.3-.8.5-2.4L3.5 12l1.9-1.6-.5-2.4 2.3-.8.8-2.3 2.4.5z"/><circle class="ln" cx="12" cy="12" r="2.8"/></svg></i><span>설정</span></button>
   </nav>
 </div>

@@ -71,6 +71,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh workflow run ai.yml --ref main -f k=song:${{ steps.check.outputs.song }}
+      # 인스타: 캐릭터가 하루 0~2개쯤 게시물 (한 번에 한 캐릭터)
+      - name: post
+        continue-on-error: true
+        if: steps.check.outputs.post != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run ai.yml --ref main -f k=post:${{ steps.check.outputs.post }}
       # 위젯 (Scriptable): 사이트에서 바꾼 날씨 · GPS 를 반영. 바뀐 게 있을 때만 올림
       - name: widget
         continue-on-error: true
