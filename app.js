@@ -3141,7 +3141,10 @@
             return (p.by === 'me' && !seen) || (p.comments || []).some(function (c) { return c.by === 'me' && (c.at || '') > seen; });
         });
     }
-    function feedResume() { try { if (!feedBusy && !feedNeed && feedPend()) feedArm(); } catch (e) {} }
+    function feedTried() {          // 방금 못 했으면 20분은 다시 안 함 (계속 '보는 중'만 뜨지 않게)
+        var t = (FD().feed_try) || ''; return t && Date.now() - new Date(t).getTime() < 20 * 60000;
+    }
+    function feedResume() { try { if (!feedBusy && !feedNeed && !feedTried() && feedPend()) feedArm(); } catch (e) {} }
     setTimeout(feedResume, 9000);
     document.addEventListener('visibilitychange', function () { if (!document.hidden) setTimeout(feedResume, 3000); });
     async function feedRun(mode, k) {

@@ -199,6 +199,12 @@ def P(cfg, k, d=''):
     return str((cfg.get('prompt') or {}).get(k) or d).strip()
 
 
+def P_plus(cfg, k, base):
+    """설정에 쓴 내용은 기본 규칙(답하는 형식 포함)을 덮지 않고 뒤에 덧붙임"""
+    extra = str((cfg.get('prompt') or {}).get(k) or '').strip()
+    return base + (f'\n- 추가로 지킬 것 (위의 JSON 형식은 그대로): {extra}' if extra else '')
+
+
 def models(cfg, kind):
     m = (cfg.get('models') or {})
     out = [x.strip() for x in (m.get(kind) or []) + ((m.get('light') if kind == 'main' else m.get('main')) or []) if x and x.strip()]
@@ -1627,8 +1633,13 @@ def ask_json(cfg, sp, prompt, images=None):
             d = json.loads(m.group(0)) if m else None
         except ValueError:
             d = None
-        if isinstance(d, dict) or i:
-            return (d if isinstance(d, dict) else {}), model
+        if isinstance(d, dict):
+            return d, model
+        raw = re.sub(r'```\w*|```', '', regex(cfg, text) or '').strip()
+        if raw and not raw.startswith('{'):
+            return {'_raw': raw}, model             # JSON 대신 글만 옴 → 부르는 쪽에서 댓글로 씀
+        if i:
+            raise ValueError('형식')
         SPENT.clear()
 
 
@@ -1648,7 +1659,7 @@ def peer_react(post, author_cfg):
             prompt = (f"# 기억\n{memory(ost)}\n\n# 게시물 ({C(author_cfg, 'ai_name')})\n글: {post.get('text') or '(없음)'}\n사진: {post.get('photo') or '(없음)'}\n\n"
                       f"# 할 일\n{names(ocfg, PEER_RULE.replace('{where}', feed_where(ocfg)).replace('{who}', C(author_cfg, 'ai_name')))}\n" + note(ocfg))
             d, _ = ask_json(ocfg, system_prompt(ocfg, ''), prompt)
-            txt = clip(re.sub(r'\s+', ' ', str(d.get('text') or '')).strip(), 300)
+            txt = clip(re.sub(r'\s+', ' ', str(d.get('text') or d.get('_raw') or '')).strip(), 300)
             if txt:
                 post['comments'].append({'id': new_id('c'), 'by': cid, 'text': txt, 'at': stamp()})
             if d.get('like') and cid not in post['likes']:
@@ -1674,7 +1685,7 @@ def make_post(store, cfg):
               (f"# 지금 {C(cfg, 'ai_name')}의 모습\n{now_line}\n\n" if now_line else '') +
               f"# 기억\n{memory(store)}\n\n# 최근 대화\n{history(store, cfg, 20, 3) or '(최근 대화 없음)'}\n\n"
               f"# 예전에 올린 게시물 (최근 것이 위) — 이것들과 비슷하면 안 됨\n{old_block}\n\n"
-              f"# 할 일\n{names(cfg, P(cfg, 'post', POST_RULE).replace('{where}', feed_where(cfg)))}\n" + note(cfg))
+              f"# 할 일\n{names(cfg, P_plus(cfg, 'post', POST_RULE).replace('{where}', feed_where(cfg)))}\n" + note(cfg))
     sp = system_prompt(cfg, scan_text(store, cfg))
     d, model = {}, ''
     for _ in range(2):
@@ -1784,8 +1795,10 @@ def react_one(p, new_c, store, cfg, ak, box):
               f"# 기억\n{memory(store)}\n\n# 최근 대화\n{history(store, cfg, 12, 2) or '(최근 대화 없음)'}\n\n"
               f"# 게시물 (올린 사람: {who(p['by'])}, {p['at'][:16].replace('T', ' ')})\n글: {p.get('text') or '(글 없음)'}\n사진: {ph}\n마음: {likes}\n\n"
               f"# 댓글 (오래된 것부터, [id] 이름: 내용)\n{cms}\n\n# 새로 온 것 (여기에 반응)\n" + fix_josa('\n'.join(news)) + '\n\n'
-              f"# 할 일\n{names(cfg, P(cfg, 'feed', FEED_RULE).replace('{where}', feed_where(cfg)))}\n" + note(cfg))
+              f"# 할 일\n{names(cfg, P_plus(cfg, 'feed', FEED_RULE).replace('{where}', feed_where(cfg)))}\n" + note(cfg))
     d, _ = ask_json(cfg, system_prompt(cfg, scan_text(store, cfg)), prompt, imgs)
+    if d.get('_raw'):
+        d = {'like': True, 'comments': [{'to': new_c[-1]['id'] if new_c else '', 'text': d['_raw']}]}
     ids = {c['id'] for c in p.get('comments') or []}
     cm = []
     for c in (d.get('comments') if isinstance(d.get('comments'), list) else [])[:4]:
@@ -1801,6 +1814,8 @@ def feed_due(store, wait=90):
     """tick: 내 게시물 · 댓글에 아직 반응 안 했고, 앱이 먼저 처리할 틈(1분 반)이 지났으면 (앱을 바로 닫아도 알아서 반응)"""
     shared = feed_shared()
     cut = stamp(now() - timedelta(seconds=wait))
+    if (feed_box(store).get('feed_try') or '') > stamp(now() - timedelta(minutes=20)):
+        return False                                 # 방금 해 봤는데 못 했으면 20분 쉬었다가
     for p, new_c in feed_pending(feed_box(store), shared):
         if max([p['at']] + [c['at'] for c in new_c]) <= cut:
             return True
@@ -1821,7 +1836,7 @@ def make_feed(store, cfg):
                 res.append(react_one(p, new_c, store, cfg, 'ai', box))
             except (SystemExit, Exception) as e:
                 print(f'[피드 반응 못 함] {type(e).__name__}')
-        return {'fs': False, 'feed_ai': res} if res else {}
+        return {'fs': False, 'feed_ai': res} if res else {'fs': False, 'feed_try': stamp()}
     keep, calls = CHAR, 0
     for p, new_c in todo:
         n0 = len(res)
@@ -1838,7 +1853,7 @@ def make_feed(store, cfg):
                 use_char(keep)
         if len(res) > n0:                 # 아무도 반응 못 했으면 다음 확인 때 다시
             seen[p['id']] = max([p['at']] + [c['at'] for c in new_c])
-    return {'fs': True, 'feed_ai': res, 'feed_seen': seen} if res else {}
+    return {'fs': True, 'feed_ai': res, 'feed_seen': seen} if res else {'fs': True, 'feed_try': stamp()}
 
 
 def apply_feed(box, patch):
@@ -1861,6 +1876,8 @@ def apply_feed(box, patch):
         for p in feed:
             if p['id'] == pid:
                 p['seen_all'] = max(p.get('seen_all') or '', up)
+    if patch.get('feed_try'):
+        box['feed_try'] = patch['feed_try']
     if patch.get('feed_next'):
         if shared:
             nx = box.get('feed_next') if isinstance(box.get('feed_next'), dict) else {}
@@ -1879,7 +1896,7 @@ def apply_feed(box, patch):
 
 
 def feed_patch(patch):
-    return any(patch.get(k) for k in ('post_new', 'feed_ai', 'feed_seen', 'feed_prof', 'feed_next'))
+    return any(patch.get(k) for k in ('post_new', 'feed_ai', 'feed_seen', 'feed_prof', 'feed_next', 'feed_try'))
 
 
 # ---------------------------------------------------------------- 알림 (웹 푸시: 저장이 끝난 뒤 등록된 기기로)
