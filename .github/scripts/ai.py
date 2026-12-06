@@ -1449,7 +1449,7 @@ IMG_MODELS = ['gemini-nano-banana-2.1', 'gemini-3.1-flash-image', 'gemini-3-pro-
 POST_RULE = ('{ai}이(가) {where}에 게시물을 하나 올려. 지금 시각 · 날씨 · 하는 일 · 최근 대화에 어울리는 일상 '
              '(먹은 것, 간 곳, 본 것, 셀카, {user} 생각, 같이 한 일 등). 꾸며 낸 티가 나지 않게, 진짜 사람이 올리는 것처럼.\n'
              '- caption: 게시물 글. 1~3문장, SNS 말투. 해시태그는 0~3개 (안 써도 됨).\n'
-             '- photo: 같이 올린 사진이 어떤 사진인지 한 문장으로 (찍은 대상 · 구도 · 분위기 · 빛). 사람이 나오면 누가 어떻게 나오는지도.\n'
+             '- photo: 같이 올린 사진(실제 폰 카메라로 찍은 실사 사진. 그림 · 일러스트 · 애니 아님)이 어떤 사진인지 한 문장으로 (찍은 대상 · 구도 · 분위기 · 빛). 사람이 나오면 누가 어떻게 나오는지도.\n'
              '- 예전 게시물과 주제 · 문장이 비슷하면 안 돼.\n'
              'JSON 하나만 출력: {"caption": "...", "photo": "..."}')
 FEED_RULE = ('{where}에서 새로 올라온 게시물이나 댓글에 {ai}로서 반응해.\n'
@@ -1460,8 +1460,10 @@ FEED_RULE = ('{where}에서 새로 올라온 게시물이나 댓글에 {ai}로�
              '- 사진이 첨부돼 있으면 사진을 실제로 보고 구체적으로 반응해.')
 PEER_RULE = ('{where}에서 {who}이(가) 방금 올린 게시물에 {ai}로서 댓글을 하나 달아. 둘의 관계 · 성격에 맞게 짧게 (한 문장), 인스타 댓글 말투로.\n'
              'JSON 하나만 출력: {"like": true 또는 false, "text": "댓글"}')
-IMG_RULE = ('Photo for a personal social media post. Make it look like a real, casual smartphone photo (natural light, slight imperfection), '
-            'not an illustration or ad. No text, captions, watermarks or UI in the image. Vertical 4:5 framing.\n'
+IMG_RULE = ('PHOTOREALISTIC photograph only. A real, casual smartphone photo for a personal social media post: real camera, natural light, '
+            'real skin texture and pores, real materials, slight imperfection (grain, slight blur, everyday framing).\n'
+            'Absolutely NOT anime, manga, cartoon, illustration, drawing, painting, 3D render, CGI, doll-like or game style, and no stylized or airbrushed look. '
+            'People must look like real human beings photographed in real life. No text, captions, watermarks or UI. Vertical 4:5 framing.\n'
             'Scene: {desc}')
 PROF_RULE = ('{ai}이(가) {where}의 자기 프로필을 꾸며. 성격 · 요즘 관심사 · {user}와(과)의 관계가 은근히 드러나게.\n'
              '- name: 프로필에 보이는 이름 (본명이나 별명, 이모지 0~1개)\n'
@@ -1585,7 +1587,7 @@ def gemini_image(cfg, desc, ref=None):
     parts = [{'text': IMG_RULE.replace('{desc}', desc)}]
     if ref:
         parts = [{'inlineData': {'mimeType': 'image/jpeg', 'data': ref}},
-                 {'text': f"The person in this reference image is {C(cfg, 'ai_name')}. If {C(cfg, 'ai_name')} appears in the photo, keep the same face and look. "
+                 {'text': f"The person in this reference image is {C(cfg, 'ai_name')}. If {C(cfg, 'ai_name')} appears in the photo, keep the same face and look. If the reference is a drawing, anime or illustration, do NOT copy its art style: show them as a real human in a real photo with the same hair, features and vibe. "
                           "If the scene does not show them, ignore the reference."}] + parts
     body = {'contents': [{'role': 'user', 'parts': parts}],
             'generationConfig': {'responseModalities': ['TEXT', 'IMAGE'], 'imageConfig': {'aspectRatio': '4:5'}},
