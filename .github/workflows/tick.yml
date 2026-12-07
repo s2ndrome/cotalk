@@ -89,7 +89,7 @@ jobs:
       # 공용 피드 서버: 캐릭터 계정으로 온 디엠에 답장
       - name: dm
         continue-on-error: true
-        if: steps.check.outputs.dm != '' && steps.check.outputs.feed == ''
+        if: steps.check.outputs.dm != ''
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh workflow run ai.yml --ref main -f k=dm
