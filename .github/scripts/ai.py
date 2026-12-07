@@ -1632,6 +1632,28 @@ def char_cfg(cid):
     return _CCFG[cid]
 
 
+def user_each():
+    """같이 쓰는 피드에서 캐릭터마다 내 계정을 따로 쓰나 (캐릭터 c 의 짝 = 'me_c', main 은 'me')"""
+    if not _UEACH:
+        _UEACH.append(feed_shared() and (load(FEEDF, None) or {}).get('user_each') is not False)
+    return _UEACH[0]
+
+
+_UEACH = []
+
+
+def ukey(c):
+    return 'me' if not user_each() or not c or c == 'main' else 'me_' + c
+
+
+def is_me(k):
+    return k == 'me' or (feed_shared() and bool(re.fullmatch(r'me_[a-z0-9]+', str(k or ''), re.I)))
+
+
+def user_keys():
+    return [ukey(c) for c in char_ids()] if user_each() else ['me']
+
+
 def feed_ak():
     """이번 캐릭터의 피드 계정 이름: 같이 쓰는 피드면 캐릭터 id, 캐릭터별 피드면 'ai'"""
     return CHAR if feed_shared() else 'ai'
@@ -1647,6 +1669,10 @@ def feed_list(box):
 
 
 def feed_who(cfg, k):
+    if is_me(k) and user_each():
+        c = 'main' if k == 'me' else k[3:]
+        nm = C(cfg, 'user_name') if c == CHAR else C(char_cfg(c), 'user_name') if char_cfg(c) else ''
+        return (nm or '나') + ('' if c == CHAR else f" ({C(char_cfg(c), 'ai_name') or '다른 캐릭터'}와 친한 사람)")
     if k == 'me':
         return C(cfg, 'user_name')
     if k == 'ai':
@@ -1673,7 +1699,7 @@ def feed_block(store, cfg, n=4):
     if feed_shared():
         others = [acct(c) for c in char_ids() if c != CHAR and char_cfg(c)]
         head = (f"# 인스타그램\n{{ai}}은(는) {{user}}" + (', ' + ', '.join(others) if others else '') + "와(과) 서로 팔로우하는 비공개 인스타를 써. "
-                f"내 계정: {acct(ak)} · {{user}}: {acct('me')}. ")
+                f"내 계정: {acct(ak)} · {{user}}: {acct(ukey(CHAR))}. ")
     else:
         head = f"# 인스타그램\n{{ai}}와(과) {{user}}은(는) 둘만 팔로우하는 비공개 인스타 계정이 있어. {acct('ai')} · {acct('me')}. "
     head = names(cfg, head + '서로 게시물을 올리고 마음 · 댓글을 달아. 대화에서 "인스타", "피드", "게시물", "스토리" 얘기가 나오면 이 얘기야. '
@@ -2177,8 +2203,8 @@ def feed_pending(box, shared):
     out = []
     for p in feed_list(box):
         seen = feed_seen(p, shared)
-        new_c = [c for c in p.get('comments') or [] if c.get('by') == 'me' and c.get('at', '') > seen]
-        if (p.get('by') == 'me' and not seen) or new_c:
+        new_c = [c for c in p.get('comments') or [] if is_me(c.get('by')) and c.get('at', '') > seen]
+        if (is_me(p.get('by')) and not seen) or new_c:
             out.append((p, new_c))
     return out[-3:]
 
@@ -2200,9 +2226,12 @@ def responders(p, new_c, box):
         h = (fp.get(cid) or {}).get('handle')
         if C(char_cfg(cid), 'ai_name') and C(char_cfg(cid), 'ai_name') in text or (h and '@' + h in text):
             out.append(cid)
-    if p.get('by') == 'me' and not p.get('seen_all'):
+    pair = ('main' if p.get('by') == 'me' else str(p.get('by'))[3:]) if user_each() and is_me(p.get('by')) else ''
+    if pair in ids:                     # 캐릭터마다 내 계정: 짝 캐릭터가 먼저
+        out.insert(0, pair)
+    if is_me(p.get('by')) and not p.get('seen_all'):
         rnd = random.Random(p['id'])
-        out += rnd.sample(ids, min(len(ids), rnd.choice([1, 2, 2])))
+        out += rnd.sample(ids, min(len(ids), rnd.choice([0, 1, 1]) if pair in ids else rnd.choice([1, 2, 2])))
     if not out and new_c and ids:       # 내 게시물에 그냥 단 댓글: 이 게시물에 댓글 단 캐릭터 (없으면 아무나 한 명)가 답글
         prev = [c['by'] for c in p.get('comments') or [] if c.get('by') in ids]
         out.append(prev[-1] if prev else random.Random(new_c[-1]['id']).choice(ids))
@@ -2222,7 +2251,7 @@ def react_one(p, new_c, store, cfg, ak, box):
     likes = ', '.join(who(x) for x in p.get('likes') or []) or '(아직 없음)'
     cms = '\n'.join(f"[{c['id']}] {who(c['by'])}" + (f" (↳ {c['to']}에 답글)" if c.get('to') else '') + f": {c['text']}"
                     for c in p.get('comments') or []) or '(아직 없음)'
-    news = (['- ' + feed_who(cfg, 'me') + '이(가) 이 게시물을 새로 올렸어'] if p.get('by') == 'me' and not feed_seen(p, ak != 'ai') else []) + \
+    news = (['- ' + feed_who(cfg, p['by']) + '이(가) 이 게시물을 새로 올렸어'] if is_me(p.get('by')) and not feed_seen(p, ak != 'ai') else []) + \
            [f"- 새 댓글 [{c['id']}] {c['text']}" for c in new_c]
     t = now()
     prompt = (fix_josa(f"# 지금\n{date_label(t.strftime('%Y-%m-%d'))} {t.strftime('%H:%M')}\n\n") +
@@ -2239,7 +2268,7 @@ def react_one(p, new_c, store, cfg, ak, box):
         txt = clip(re.sub(r'(@[\w.가-힣]+)(\s+\1)+(?![\w.가-힣])', r'\1', re.sub(r'\s+', ' ', str((c or {}).get('text') or ''))).strip(), 300) if isinstance(c, dict) else ''
         if txt:
             to = str(c.get('to') or '').strip().strip('[]')
-            cm.append({'id': new_id('c'), 'by': ak, 'text': txt, 'at': stamp(), **({'to': to} if to in ids else {'to': new_c[-1]['id']} if new_c and not (p.get('by') == 'me' and not feed_seen(p, ak != 'ai')) else {})})
+            cm.append({'id': new_id('c'), 'by': ak, 'text': txt, 'at': stamp(), **({'to': to} if to in ids else {'to': new_c[-1]['id']} if new_c and not (is_me(p.get('by')) and not feed_seen(p, ak != 'ai')) else {})})
     for c, tr in zip(cm, feed_tr(cfg, [c['text'] for c in cm])):
         if tr:
             c['tr'] = tr
@@ -2424,7 +2453,8 @@ def friend_pending(store, cfg, fdata, rec=None, aks=('ai',)):
     for p in feed_list(store):                    # ① 내 게시물: 캐릭터 게시물에 단 댓글 · 캐릭터 댓글에 단 답글 · 유저 게시물에 단 댓글
         ai_by = {c['id']: c['by'] for c in p.get('comments') or [] if c.get('by') in aks}
         pc = p.get('by') not in aks and aks                # 유저(PC) 게시물 → 이 게시물에 댓글 단 캐릭터(없으면 첫 캐릭터)가 끼어들지 판단
-        pc_ak = pc and next((c['by'] for c in reversed(p.get('comments') or []) if c.get('by') in aks), aks[0])
+        pair = ('main' if p.get('by') == 'me' else str(p.get('by'))[3:]) if pc and user_each() and is_me(p.get('by')) else ''
+        pc_ak = pc and (pair if pair in aks else next((c['by'] for c in reversed(p.get('comments') or []) if c.get('by') in aks), aks[0]))
         for fid, d in fdata.items():
             for a in d.get('acts') or []:
                 if a.get('f') != my or a.get('pid') != p['id']:
@@ -3673,7 +3703,7 @@ def main():
             write(FEEDF, box)
             if box.get('mode') != 'each':
                 try:                             # 친구에게도 바로 보이게 공유 파일 새로
-                    share_refresh(box, box, keys=['me'] + ([] if share_cfg(box).get('ai') is False else char_ids()), extra={'src': '*'})
+                    share_refresh(box, box, keys=user_keys() + ([] if share_cfg(box).get('ai') is False else char_ids()), extra={'src': '*'})
                 except Exception as e:
                     print(f'[공유 파일 못 고침] {type(e).__name__}')
             return
