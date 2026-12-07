@@ -1506,7 +1506,8 @@ def make_nudge(store, cfg, decided=False):
 # 친구에게 단 마음 · 댓글(feed_acts)은 방식과 상관없이 data/feed.json 에 (앱이 씀)
 FEEDF = 'data/feed.json'
 FEED_MAX = 300
-IMG_MODELS = ['gemini-nano-banana-2.1', 'gemini-3.1-flash-image', 'gemini-3-pro-image', 'gemini-3.1-flash-lite-image', 'gemini-2.5-flash-image']
+IMG_MODELS = ['gemini-nano-banana-2.1', 'gemini-3.1-flash-image', 'gemini-3.1-flash-image-preview', 'gemini-3-pro-image', 'gemini-3-pro-image-preview',
+              'gemini-3.1-flash-lite-image', 'gemini-2.5-flash-image']    # 이름이 틀리면 404 → 바로 다음 모델
 POST_RULE = ('{ai}이(가) {where}에 게시물을 하나 올려. 지금 시각 · 날씨 · 하는 일 · 최근 대화에 어울리는 일상 '
              '(먹은 것, 간 곳, 본 것, 산 것, 풍경, {user} 생각, 같이 한 일 등). 꾸며 낸 티가 나지 않게, 진짜 사람이 올리는 것처럼.\n'
              '- caption: 게시물 글. 1~3문장, SNS 말투. 해시태그는 0~3개 (안 써도 됨).\n'
@@ -1518,7 +1519,8 @@ FEED_RULE = ('{where}에서 새로 올라온 게시물이나 댓글에 {ai}로�
              '- {user}가 새로 올린 게시물이면 보통 마음(like)을 누르고 댓글을 1개 달아 (가끔 2개, 아주 가끔 0개).\n'
              '- 나한테 단 댓글이나 나를 부른 댓글에는 답글을 달아 (to 에 그 댓글 id).\n'
              '- 댓글은 짧게 (한두 문장), 카톡보다 조금 더 인스타 댓글 말투로. 이미 한 말을 되풀이하지 마.\n'
-             '- 사진이 첨부돼 있으면 사진을 실제로 보고 구체적으로 반응해.')
+             '- 사진이 첨부돼 있으면 사진을 실제로 보고 구체적으로 반응해.\n'
+             '- 누가 @아이디 로 너를 태그했으면 꼭 답해. 다른 사람을 부르고 싶으면 댓글에 @아이디 로 태그해도 돼 (아는 아이디만).')
 PEER_RULE = ('{where}에서 {who}이(가) 방금 올린 게시물에 {ai}로서 댓글을 하나 달아. 둘의 관계 · 성격에 맞게 짧게 (한 문장), 인스타 댓글 말투로.\n'
              'JSON 하나만 출력: {"like": true 또는 false, "text": "댓글"}')
 IMG_RULE = ('PHOTOREALISTIC photograph only. A real, casual smartphone photo for a personal social media post: real camera, natural light, '
@@ -3487,6 +3489,7 @@ def main():
         a.action = str(q.get('action') or 'reply')
         a.hint = str(q.get('hint') or '')[:600 if a.mode == 'img' else 400]
         a.rid = str(q.get('rid') or '')
+        a.imgm = str(q.get('model') or '').strip()[:80]
         a.date = str(q.get('date') or '')
         a.force = str(q.get('force')).lower() == 'true'
         PAY_ON[0] = not q.get('nopay')
@@ -3583,7 +3586,7 @@ def main():
     elif a.mode == 'feedprof':
         patch = make_feedprof(store, cfg)
     elif a.mode == 'img':
-        patch = make_myimg(cfg, getattr(a, 'hint', ''), a.action, getattr(a, 'rid', ''))
+        patch = make_myimg(dict(cfg, feed_img_models=a.imgm) if getattr(a, 'imgm', '') else cfg, getattr(a, 'hint', ''), a.action, getattr(a, 'rid', ''))   # 사진 만들기에서 고른 모델만
     else:
         patch = make_memory(store, cfg, force=True)
     if USAGE:
