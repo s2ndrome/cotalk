@@ -1996,8 +1996,8 @@ def react_one(p, new_c, store, cfg, ak, box):
     return {'pid': p['id'], 'ak': ak, 'like': bool(d.get('like')) and p.get('by') != ak, 'comments': cm, 'upto': upto}
 
 
-def feed_due(store, wait=90):
-    """tick: 내 게시물 · 댓글에 아직 반응 안 했고, 앱이 먼저 처리할 틈(1분 반)이 지났으면 (앱을 바로 닫아도 알아서 반응)"""
+def feed_due(store, wait=240):
+    """tick: 내 게시물 · 댓글에 아직 반응 안 했고, 앱이 먼저 처리할 틈(4분: Actions 가 늦게 뜨면 같이 답하게 돼서)이 지났으면 (앱을 바로 닫아도 알아서 반응)"""
     shared = feed_shared()
     cut = stamp(now() - timedelta(seconds=wait))
     if (feed_box(store).get('feed_try') or '') > stamp(now() - timedelta(minutes=20)):
@@ -2272,6 +2272,12 @@ def make_feed_friends(store, cfg, fdata=None, rec=None, aks=('ai',), as_char=Non
     return {'feed_fr': res, 'feed_fdone': done}
 
 
+def feed_dup(have, c):
+    """같은 계정이 같은 댓글에 이미 답했으면 (앱이 부른 것 · 정기 점검이 거의 같이 돌아서 둘 다 답한 경우) 버림"""
+    to = c.get('to') or ''
+    return any(isinstance(x, dict) and x.get('by') == c.get('by') and x.get('id') != c.get('id') and (x.get('to') or '') == to for x in have or [])
+
+
 def apply_feed_friends(store, patch, rec=None):
     rec = rec if rec is not None else store
     if 'feed_fstart' not in rec:
@@ -2281,7 +2287,7 @@ def apply_feed_friends(store, patch, rec=None):
             p = next((y for y in feed_list(store) if y['id'] == x['pid']), None)
             if p:
                 ids = {c['id'] for c in p.get('comments') or []}
-                p.setdefault('comments', []).extend(c for c in x['comments'] if c['id'] not in ids)
+                p.setdefault('comments', []).extend(c for c in x['comments'] if c['id'] not in ids and not feed_dup(p.get('comments'), c))
         else:
             acts = rec.setdefault('feed_acts', [])
             a = next((y for y in acts if y.get('f') == x['f'] and y.get('pid') == x['pid']), None)
@@ -2289,7 +2295,7 @@ def apply_feed_friends(store, patch, rec=None):
                 a = {'f': x['f'], 'pid': x['pid'], 'likes': [], 'comments': []}
                 acts.append(a)
             ids = {c['id'] for c in a.get('comments') or []}
-            a.setdefault('comments', []).extend(c for c in x['comments'] if c['id'] not in ids)
+            a.setdefault('comments', []).extend(c for c in x['comments'] if c['id'] not in ids and not feed_dup(a.get('comments'), c))
             rec['feed_acts'] = acts[-500:]
     if patch.get('feed_ftry'):
         rec['feed_ftry'] = patch['feed_ftry']
@@ -2374,7 +2380,7 @@ def apply_feed(box, patch):
         if f.get('like') and ak not in (p.get('likes') or []):
             p.setdefault('likes', []).append(ak)
         ids = {c['id'] for c in p.get('comments') or []}
-        p.setdefault('comments', []).extend(c for c in f.get('comments') or [] if c['id'] not in ids)
+        p.setdefault('comments', []).extend(c for c in f.get('comments') or [] if c['id'] not in ids and not feed_dup(p.get('comments'), c))
         if not shared:
             p['ai_at'] = max(p.get('ai_at') or '', f.get('upto') or '')
     for pid, up in (patch.get('feed_seen') or {}).items():
