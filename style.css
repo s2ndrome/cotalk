@@ -2144,3 +2144,10 @@ b.fd-tag { cursor: pointer; }
 /* 피드 친구 창: 칸끼리 붙지 않게 */
 #sheetBody :is(.ff-grp, .ff-add, .sb-sent) + :is(.ff-grp, .ff-add, .sb-sent, #sbMailBox) { margin-top: 10px; }
 #sheetBody #sbRes:not([hidden]) { margin-top: 10px; }
+.fe-row.fe-priv { display: flex; align-items: center; gap: 12px; padding: 10px 12px; }
+.fe-row.fe-priv > span { flex: 1; }
+.fe-row.fe-priv b { display: block; font-size: 15px; color: #0c1014; font-weight: 600; }
+.fe-row.fe-priv small { font-size: 12px; color: #737373; }
+.fe-row.fe-priv input.ff-tg { width: 51px; flex: none; padding: 0; }
+.fe-row.fe-priv input.ff-tg { height: 31px; background: #e9e9ea; }
+.fe-row.fe-priv input.ff-tg:checked { background: #34c759; }
