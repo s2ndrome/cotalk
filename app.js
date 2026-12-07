@@ -3375,7 +3375,15 @@
     function sbBuild() {
         var st = sbSt || {}, my = shareCfg().id, mine = {}, acc = {}, byFid = {}, alias = {}, cmap = {}, nd = {};
         (st.accounts || []).forEach(function (a) { var lk = sbLk(a.ckey); if (lk) mine[a.id] = lk; });
+        var SELF = 'self' + String(st.me || 'x').replace(/[^a-z0-9]/gi, '');          // 내 다른 사이트 계정 묶음 (친구 하나처럼 보여 줌)
+        (st.accounts || []).forEach(function (a) { if (!mine[a.id]) { var p = Object.assign({}, a, { fid: SELF, see: true, seesme: true, own: 1 }); acc[p.id] = p; (byFid[SELF] = byFid[SELF] || []).push(p); } });
         (st.people || []).forEach(function (p) { acc[p.id] = p; (byFid[p.fid] = byFid[p.fid] || []).push(p); });
+        var loc = function (x) { return x.mine && mine[x.account]; };         // 이 앱의 내 계정이 쓴 것
+        (st.posts || []).forEach(function (p) {
+            if (p.mine && !mine[p.account]) p.fid = SELF;
+            (p.comments || []).forEach(function (c) { if (c.mine && !mine[c.account]) c.fid = SELF; });
+            (p.likes || []).forEach(function (l) { if (l.mine && !mine[l.account]) l.fid = SELF; });
+        });
         Object.keys(byFid).forEach(function (g) {          // 계정 이름: 사이트 이름 떼고 (같은 이름이 겹치면 그대로)
             var used = {};
             byFid[g].slice().sort(function (a, b) { return a.ckey < b.ckey ? -1 : 1; }).forEach(function (p) {
@@ -3392,26 +3400,27 @@
             return nd[g];
         };
         Object.keys(byFid).forEach(D);
-        (st.posts || []).forEach(function (p) { (p.comments || []).forEach(function (c) { cmap[c.id] = c.mine && c.lid ? c.lid : c.id; }); });
+        (st.posts || []).forEach(function (p) { (p.comments || []).forEach(function (c) { cmap[c.id] = loc(c) && c.lid ? c.lid : c.id; }); });
         var cm = function (c) { return { id: cmap[c.id], by: alias[c.account], text: c.text, at: c.at, to: c.reply_to ? (cmap[c.reply_to] || c.reply_to) : '' }; };
         var act = function (g, f, pid) { var d = D(g), x = d.acts.filter(function (y) { return y.f === f && y.pid === pid; })[0]; if (!x) { x = { f: f, pid: pid, likes: [], comments: [] }; d.acts.push(x); } return x; };
         (st.posts || []).forEach(function (p) {
-            if (p.mine) {                                  // 내 게시물에 남이 단 댓글 · 마음
+            if (loc(p)) {                                  // 내 게시물에 남이 단 댓글 · 마음
                 var pid = p.lid || p.id;
-                (p.comments || []).forEach(function (c) { if (!c.mine && alias[c.account]) act(c.fid, my, pid).comments.push(cm(c)); });
-                (p.likes || []).forEach(function (l) { if (!l.mine && alias[l.account]) act(l.fid, my, pid).likes.push(alias[l.account]); });
+                (p.comments || []).forEach(function (c) { if (!loc(c) && alias[c.account]) act(c.fid, my, pid).comments.push(cm(c)); });
+                (p.likes || []).forEach(function (l) { if (!loc(l) && alias[l.account]) act(l.fid, my, pid).likes.push(alias[l.account]); });
                 return;
             }
             if (!alias[p.account]) return;
             var q = { id: p.id, by: alias[p.account], at: p.at, text: p.text || '', photo: p.photo_desc || '', img: p.photo ? 'sb:' + p.photo : '', likes: [], comments: [] };
-            (p.comments || []).forEach(function (c) { if (c.mine || !alias[c.account]) return; if (c.fid === p.fid) q.comments.push(cm(c)); else act(c.fid, p.fid, p.id).comments.push(cm(c)); });
-            (p.likes || []).forEach(function (l) { if (l.mine || !alias[l.account]) return; if (l.fid === p.fid) q.likes.push(alias[l.account]); else act(l.fid, p.fid, p.id).likes.push(alias[l.account]); });
+            (p.comments || []).forEach(function (c) { if (loc(c) || !alias[c.account]) return; if (c.fid === p.fid) q.comments.push(cm(c)); else act(c.fid, p.fid, p.id).comments.push(cm(c)); });
+            (p.likes || []).forEach(function (l) { if (loc(l) || !alias[l.account]) return; if (l.fid === p.fid) q.likes.push(alias[l.account]); else act(l.fid, p.fid, p.id).likes.push(alias[l.account]); });
             D(p.fid).posts.push(q);
         });
         var fr = {}, rq = [], out = [], pp = {}, cnt = {}, allMine = {};
         (st.accounts || []).forEach(function (a) { allMine[a.id] = 1; });     // 다른 사이트(t · cotalk · zzunsta) 내 계정으로 한 팔로우도 '팔로잉'
         var who = function (x) { return mine[x.id] ? { id: my } : { sb: 1, id: x.fid, aid: x.id, r: 'sb:' + x.id, name: x.name || '', handle: x.handle || '' }; };
         (st.follows || []).forEach(function (f) {
+            if (allMine[f.follower] && allMine[f.followee]) return;
             var a = acc[f.follower], b = acc[f.followee], ma = mine[f.follower] || allMine[f.follower], mb = mine[f.followee];
             if (ma && b && !allMine[f.followee]) {
                 if (f.status === 'ok') { var x = fr[b.fid] = fr[b.fid] || { sb: 1, id: b.fid, r: 'sb:' + b.fid, b: '', at: f.created_at, acc: {} }; x.acc[alias[b.id]] = 1; }
@@ -3440,6 +3449,10 @@
                 .concat(Object.keys(d.accounts).filter(function (k) { return k !== 'me'; }).map(function (k) { return { own: 1, a: k, ing: 1, fol: 1 }; }));
         });
         sbFr = Object.keys(fr).map(function (g) { var x = fr[g], ks = Object.keys(x.acc); x.on = ks.filter(function (k) { return k !== 'me'; }); x.off = x.acc.me || !(nd[g] && nd[g].accounts.me) ? [] : ['me']; return x; });
+        if (nd[SELF]) {                                   // 내 다른 사이트 계정은 늘 팔로우한 것처럼 (피드에 보임)
+            var sk = Object.keys(nd[SELF].accounts);
+            sbFr = sbFr.filter(function (x) { return x.id !== SELF; }).concat([{ sb: 1, own: 1, id: SELF, r: 'sb:' + SELF, b: '', at: '', acc: {}, on: sk.filter(function (k) { return k !== 'me'; }), off: [] }]);
+        }
         sbRq = rq; sbOutL = out; sbData = nd;
     }
     function sbArm() { if (!sbOn() || !sbSt) return; clearTimeout(sbPushT); sbPushT = setTimeout(sbPush, 2500); }
@@ -5262,6 +5275,7 @@
         $$('#setBody details').forEach(function (d) { d.addEventListener('toggle', function () { $$('textarea', d).forEach(autoGrow); }); });
         helpify($('#setBody'));
         iosSettings();
+        bindBugAdm();
         setAvatar();
         bindTheme();
         if (window.Deco) Deco.bind(toast);
@@ -5284,18 +5298,6 @@
         }
         if ($('#charDel')) $('#charDel').onclick = deleteChar;
         if ($('#statusNow')) $('#statusNow').onclick = statusNow;
-        if ($('#bugGo')) $('#bugGo').onclick = async function () {
-            var t = $('#bugT').value.trim(); if (!t) return toast('내용을 적어 주세요');
-            var info = ['cotalk', (document.querySelector('meta[name=build]') || {}).content || '', (navigator.userAgent.match(/(iPhone|iPad|Android|Mac OS X|Windows NT)[^;)]*/) || [''])[0], innerWidth + 'x' + innerHeight].join(' · ');
-            var b = this; b.disabled = true;
-            try {
-                var body = { t: t, site: 'cotalk', info: info.slice(0, 300) };
-                if (sbOn()) await sbRpc('report_bug', body);
-                else { var r = await fetch(SB_URL + '/rest/v1/rpc/report_bug', { method: 'POST', headers: { apikey: SB_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); if (!r.ok) throw new Error('http'); }
-                $('#bugT').value = ''; toast('보냈어요. 고마워요', 2000);
-            } catch (e) { toast('못 보냈어요. 잠시 뒤 다시 해 주세요', 2200); }
-            b.disabled = false;
-        };
     }
     // 이 채팅방 테마 고르기
     function themePrev(id, label, on, sub) {
@@ -5494,6 +5496,21 @@
                 b.classList.toggle('on', open);
             });
         });
+    }
+    // ---------------------------------------------------------------- 오류 제보 (공용 서버 · 관리자에게 알림)
+    function bindBugAdm() {
+        if ($('#bugGo')) $('#bugGo').onclick = async function () {
+            var t = $('#bugT').value.trim(); if (!t) return toast('내용을 적어 주세요');
+            var info = ['cotalk', (document.querySelector('meta[name=build]') || {}).content || '', (navigator.userAgent.match(/(iPhone|iPad|Android|Mac OS X|Windows NT)[^;)]*/) || [''])[0], innerWidth + 'x' + innerHeight].join(' · ');
+            var b = this; b.disabled = true;
+            try {
+                var body = { t: t, site: 'cotalk', info: info.slice(0, 300) };
+                if (sbOn()) await sbRpc('report_bug', body);
+                else { var r = await fetch(SB_URL + '/rest/v1/rpc/report_bug', { method: 'POST', headers: { apikey: SB_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); if (!r.ok) throw new Error('http'); }
+                $('#bugT').value = ''; toast('보냈어요. 고마워요', 2000);
+            } catch (e) { toast('못 보냈어요. 잠시 뒤 다시 해 주세요', 2200); }
+            b.disabled = false;
+        };
     }
     // ---------------------------------------------------------------- 아이폰 설정처럼: 목록 → 눌러서 들어가기 (s2ndrome/t 와 같은 디자인)
     var setPage = null;    // 지금 들어가 있는 항목 이름 (null = 목록)
