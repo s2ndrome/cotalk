@@ -5231,6 +5231,12 @@
             ((store.song || {}).title ? '<div class="st-state"><b>' + esc(store.song.title + ' — ' + store.song.artist) + '</b><small>' + esc(store.song.say || '') + (store.song.url ? ' · <a href="' + esc(store.song.url) + '" target="_blank" rel="noopener">스포티파이</a>' : '') + '</small></div>' : '') +
             ((store.now || {}).doing ? '<div class="st-state"><b>' + esc(store.now.doing + (store.now.place ? ' · ' + store.now.place : '')) + '</b><small>' + esc(store.now.think || '') + '</small></div>' : '') + '</details>');
 
+        // 오류 · 버그 제보 (공용 서버로 · 서버 관리자에게 알림)
+        h.push('<details class="card"><summary>오류 · 버그 제보</summary>' +
+            '<p class="desc">어디서 무엇을 했을 때 어떻게 됐는지 적어 주세요. 대화 내용 · 열쇠 · 비밀번호는 적지 마세요.</p>' +
+            '<div class="fld"><textarea id="bugT" rows="5" maxlength="2000" placeholder="예: 인스타에서 디엠을 보냈는데 답장이 안 와요"></textarea></div>' +
+            '<div class="btns"><button class="btn small primary" id="bugGo">보내기</button></div></details>');
+
         // 10. 이 기기
         h.push('<details class="card"><summary>이 기기</summary>' +
             '<p class="desc">저장소: <b>' + esc(Core.repo()) + '</b> · <a href="https://github.com/' + esc(Core.repo()) + '/actions" target="_blank" rel="noopener">Actions 기록 열기</a></p>' +
@@ -5278,6 +5284,18 @@
         }
         if ($('#charDel')) $('#charDel').onclick = deleteChar;
         if ($('#statusNow')) $('#statusNow').onclick = statusNow;
+        if ($('#bugGo')) $('#bugGo').onclick = async function () {
+            var t = $('#bugT').value.trim(); if (!t) return toast('내용을 적어 주세요');
+            var info = ['cotalk', (document.querySelector('meta[name=build]') || {}).content || '', (navigator.userAgent.match(/(iPhone|iPad|Android|Mac OS X|Windows NT)[^;)]*/) || [''])[0], innerWidth + 'x' + innerHeight].join(' · ');
+            var b = this; b.disabled = true;
+            try {
+                var body = { t: t, site: 'cotalk', info: info.slice(0, 300) };
+                if (sbOn()) await sbRpc('report_bug', body);
+                else { var r = await fetch(SB_URL + '/rest/v1/rpc/report_bug', { method: 'POST', headers: { apikey: SB_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); if (!r.ok) throw new Error('http'); }
+                $('#bugT').value = ''; toast('보냈어요. 고마워요', 2000);
+            } catch (e) { toast('못 보냈어요. 잠시 뒤 다시 해 주세요', 2200); }
+            b.disabled = false;
+        };
     }
     // 이 채팅방 테마 고르기
     function themePrev(id, label, on, sub) {
