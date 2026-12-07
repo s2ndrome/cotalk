@@ -3118,11 +3118,36 @@ def widget_data(store, cfg):
 
 
 WIDGET = 'data/widget.json'
+WIDGET_KID = 'data/widget.kid'
+
+
+def key_id():
+    """열쇠 확인값: 열쇠로 0 블록을 잠근 앞 4바이트 (16진수 8자). 위젯 · 사이트와 같은 열쇠인지 비교만 하는 용도"""
+    from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+    k = ''.join((os.environ.get('VAULT_KEY') or '').split())
+    raw = base64.b64decode(k + '=' * (-len(k) % 4))
+    e = Cipher(algorithms.AES(raw), modes.ECB()).encryptor()
+    return (e.update(bytes(16)) + e.finalize())[:4].hex()
+
+
+def write_key_id():
+    try:
+        kid, p = key_id(), path(WIDGET_KID)
+        old = open(p, encoding='utf-8').read().strip() if os.path.exists(p) else ''
+        if old != kid:
+            os.makedirs(os.path.dirname(p), exist_ok=True)
+            with open(p, 'w', encoding='utf-8') as f:
+                f.write(kid + '\n')
+    except Exception as e:
+        print(f'[열쇠 확인값 못 씀] {type(e).__name__}')
+
+
 
 
 def write_widget_all():
     """모든 캐릭터의 위젯 정보를 한 파일에 (위젯 편집 → Parameter 에 캐릭터 이름을 쓰면 그 캐릭터). 바뀐 게 있을 때만 새로 씀"""
     global TZ
+    write_key_id()
     keep, tz0, out = CHAR, TZ, {'chars': []}
     for cid in char_ids():
         use_char(cid)

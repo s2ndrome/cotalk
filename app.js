@@ -4110,7 +4110,7 @@
             '<li>홈 화면을 길게 눌러 <b>+</b> → Scriptable → 크기 고르기 → 추가한 위젯을 길게 눌러 <b>위젯 편집</b> → Script: 방금 만든 스크립트. Parameter는 비워 둬요 (<b>노래</b>라고 쓰면 노래만 크게).</li></ol>' +
             '<div class="wg-opt"><div class="wg-o"><span class="wg-cn"><b>한 번에 보기</b><small>여러 캐릭터를 한 위젯에 · 작게 3명 · 중간 2명 · 크게 4명</small></span><button type="button" class="btn small primary" data-wgscr="all">스크립트 복사</button></div></div>' +
             wgCharsHTML() +
-            '<div class="btns"><button class="btn small" id="wgKey">열쇠 복사</button></div>' +
+            '<div class="btns"><button class="btn small" id="wgKey">열쇠 복사</button></div><p class="desc" id="wgKid"></p>' +
             '<p class="desc">열쇠가 있으면 대화를 볼 수 있으니 복사한 다음엔 다른 데 붙여 넣지 마세요.</p>' +
             wgColorsHTML() +
             fld('wcss', '위젯 CSS', '진짜 CSS 를 아이폰 위젯에 맞게 비슷하게 읽어서 입혀요 (Scriptable 은 원래 CSS 를 못 써서 자주 쓰는 속성만 돼요). 위 색보다 나중에 적용돼요.', 'area', { ph: "/* 예시 */\n.widget { background: linear-gradient(#fff0f5, #ffd6e7); }\n.now { background: rgba(255,255,255,.7); border: 2px solid #ff8fb1; border-radius: 22px; }\n.doing { font-size: 17px; color: #5a2340; }\n.heart { color: #ff3366; }\n.medium .think { display: none; }" }) +
@@ -4169,6 +4169,7 @@
                 };
             });
             $('#wgKey').onclick = function () { copy(Core.keyText()); };
+            keyId(Core.keyText()).then(function (id) { var el = $('#wgKid'); if (el) el.textContent = '이 사이트 열쇠 확인값: ' + id + ' — 위젯이 열쇠 오류를 띄우면 거기 나오는 확인값과 비교해 보세요'; });
             $('#gpsNow').onclick = function () { updateGps(true); };
         }
         if ($('#charDel')) $('#charDel').onclick = deleteChar;
@@ -4293,6 +4294,15 @@
         ['버터', { bg: '#fffefa', bg2: '#fdf6e3', card: '#fbf0d2', line: '#f1dfaa', acc: '#d4a53c', text: '#47391b', sub: '#ae9c74' }],
         ['밤하늘', { bg: '#1b2433', bg2: '#111823', card: '#243247', line: '#33465f', acc: '#9fc3e6', text: '#eaf2fa', sub: '#8fa4b8' }]
     ];
+    async function keyId(k) {     // 열쇠 확인값: 열쇠로 0 블록을 잠근 앞 4바이트 (위젯 · 저장소 Action 과 같은 계산)
+        try {
+            k = String(k || '').replace(/\s+/g, '').replace(/-/g, '+').replace(/_/g, '/'); k += '='.repeat((4 - k.length % 4) % 4);
+            var raw = Uint8Array.from(atob(k), function (c) { return c.charCodeAt(0); });
+            var ck = await crypto.subtle.importKey('raw', raw, 'AES-CBC', false, ['encrypt']);
+            var ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-CBC', iv: new Uint8Array(16) }, ck, new Uint8Array(16)));
+            return Array.from(ct.slice(0, 4)).map(function (b) { return b.toString(16).padStart(2, '0'); }).join('');
+        } catch (e) { return '?'; }
+    }
     function wgCol(k) { var c = draft && draft.wcolor || {}, d = WG_KEYS.find(function (x) { return x[0] === k; }); return /^#[0-9a-f]{6}$/i.test(c[k] || '') ? c[k] : d[2]; }
     function wgColorsHTML() {
         return '<div class="fld"><div class="lbl">위젯 색</div><p class="desc">마음에 드는 색 묶음을 고르거나 칸마다 직접 골라요. 저장하면 위젯에 바로 보내요 (아이폰이 다시 그릴 때 바뀌어요).</p>' +
