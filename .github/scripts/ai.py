@@ -411,7 +411,7 @@ def api_keys():
     if v:
         locs = [x.strip() for x in str(VERTEX['location'] or 'global').replace('，', ',').split(',') if x.strip()] or ['global']
         vs = [(f'VERTEX@{loc}', 'vertex', (v[0], v[1], loc)) for loc in dict.fromkeys(locs)]
-        out = vs + out if VERTEX['first'] else out + vs
+        out = vs if VERTEX.get('only') else vs + out if VERTEX['first'] else out + vs   # 버텍스만: 실패해도 AI Studio 키로 안 넘어감
     if not out:
         sys.exit('GEMINI_API_KEY 나 VERTEX_JSON 이 없어요. 저장소 Settings → Secrets and variables → Actions 에 넣어 주세요.')
     return out
@@ -3385,6 +3385,7 @@ def main():
     except Exception:
         pass
     VERTEX['first'] = C(cfg, 'provider') != 'studio'
+    VERTEX['only'] = C(cfg, 'provider') == 'vertex_only'
     VERTEX['location'] = str(C(cfg, 'vertex_location')).strip()
     if a.mode in ('apply', 'notify'):
         patch = patch_in

@@ -4053,7 +4053,7 @@
 
         h.push('<details class="card"' + (cfgExists ? '' : ' open') + '><summary>AI 옵션<span class="sum-sub">모델 · 생각 · 샘플링 · 한도</span></summary>' +
             '<p class="desc">모델은 아래 목록에서 골라요. 목록에 없는 모델은 "예비 모델 · 직접 넣기"에 ID를 넣으면 돼요. 오푸스(Claude)는 버텍스로만 되고, 창의성·top_p·top_k가 적용되지 않아요.</p>' +
-            '<div class="grid2">' + fld('provider', '먼저 쓸 곳', 'Secret이 둘 다 있을 때', 'sel', { options: [['vertex', '버텍스 (VERTEX_JSON)'], ['studio', 'AI Studio (GEMINI_API_KEY)']] }) +
+            '<div class="grid2">' + fld('provider', '먼저 쓸 곳', 'Secret이 둘 다 있을 때', 'sel', { options: [['vertex', '버텍스 (VERTEX_JSON)'], ['vertex_only', '버텍스만 (실패해도 AI Studio 키로 안 넘어감)'], ['studio', 'AI Studio (GEMINI_API_KEY)']] }) +
             fld('vertex_location', '버텍스 지역', '쉼표로 여러 개: 한도(429) 걸리면 다음 지역. 예: global, us-central1', 'text', { ph: 'global, us-central1' }) + '</div><br>' +
             '<div class="fld"><div class="lbl">메시지 모델</div><p class="desc">카톡 메시지 · 편지 답글 · 기억 정리</p>' + modelChips('models.light', (draft.models.light || [])[0] || '', false) + '</div>' +
             '<div class="fld"><div class="lbl">편지 모델</div>' + modelChips('models.main', (draft.models.main || [])[0] || '', false) + '</div>' +
