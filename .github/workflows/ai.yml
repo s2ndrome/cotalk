@@ -41,7 +41,7 @@ jobs:
         continue-on-error: true
         with:
           python-version: '3.12'
-      - run: pip install -q cryptography 'anthropic[vertex]' pywebpush google-genai
+      - run: pip install -q cryptography 'anthropic[vertex]' pywebpush google-genai pillow
         continue-on-error: true
 
       - name: run
