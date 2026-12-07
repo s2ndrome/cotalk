@@ -2218,6 +2218,17 @@
 
     // ---------------------------------------------------------------- 보이스톡 · 페이스톡 (Gemini Live 실시간 음성: 브라우저가 직접 연결, 1회용 임시 키는 Actions가 만들어 줌)
     var call = null, handledCalls = {};
+    // 새 버전 확인: GitHub Pages는 파일을 10분 동안 캐시해서 고친 게 늦게 보임 → 빌드 표시가 바뀌었으면 바로 새로 받음
+    function checkBuild() {
+        var mine = (document.querySelector('meta[name=build]') || {}).content; if (!mine) return;
+        fetch('index.html?nc=' + Date.now(), { cache: 'no-store' }).then(function (r) { return r.ok ? r.text() : ''; }).then(function (t) {
+            var m = /<meta name="build" content="([^"]+)">/.exec(t || ''); if (!m || m[1] === mine) return;
+            try { if (sessionStorage.getItem('build_tried') === m[1]) return; sessionStorage.setItem('build_tried', m[1]); } catch (e) {}
+            if (call || running || (tab === 'settings' && dirty())) { try { sessionStorage.removeItem('build_tried'); } catch (e) {} return; }   // 통화 · 답장 · 설정 고치는 중엔 다음에
+            location.replace(location.pathname + '?b=' + m[1] + location.hash);
+        }).catch(function () {});
+    }
+    checkBuild();
     var LIVE_URL = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1alpha.GenerativeService.BidiGenerateContentConstrained?access_token=';
     var CALLS_ON = false;   // 보이스톡 · 페이스톡 꺼 둠 (다시 켜려면 true + index.html 의 통화 버튼 · 설정 카드 되살리기)
     if ($('#btnCall')) $('#btnCall').onclick = function () {
