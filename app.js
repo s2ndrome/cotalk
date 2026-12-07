@@ -2888,7 +2888,8 @@
                 if (!d || !d.id || !/^[a-z0-9]+$/i.test(d.id) || d.id === myId) { fr.err = 'none'; return; }
                 fr.id = d.id; fr.err = d.off ? 'off' : ''; fidRepo[d.id] = fr.r;
                 if (!d.off) nd[d.id] = { accounts: d.accounts || {}, posts: (d.posts || []).slice(-60), acts: (d.acts || []).slice(-400), at: d.at || '',
-                    following: Array.isArray(d.following) ? d.following.filter(function (x) { return x && x.id; }) : [], stat: d.stat && typeof d.stat === 'object' ? d.stat : {},
+                    following: Array.isArray(d.following) ? d.following.filter(function (x) { return x && x.id; }) : [],
+                    sbids: Array.isArray(d.sbids) ? d.sbids.filter(function (x) { return typeof x === 'string' && /^[0-9a-f-]{36}$/.test(x); }).slice(0, 30) : [], stat: d.stat && typeof d.stat === 'object' ? d.stat : {},
                     people: (Array.isArray(d.people) ? d.people : []).filter(function (p) { return p && (p.own ? /^[a-z0-9_-]+$/i.test(p.a || '') : /^[a-z0-9]+$/i.test(p.id || '') && /^[\w.-]+\/[\w.-]+$/.test(p.r || '')); }).slice(0, 300) };
             } catch (e) { fr.err = 'key'; }
         }));
@@ -2960,7 +2961,9 @@
                 var a = friendData[x.g].accounts || {}, m = a.me || a[Object.keys(a)[0]] || {};
                 return { id: x.g, r: x.f.r, b: x.f.b || 'main', name: String(m.name || '').slice(0, 40), handle: String(m.handle || '').slice(0, 40), ing: 1, fol: followsMe(x.g) ? 1 : 0 };
             }).concat(Object.keys(accounts).filter(function (a) { return a !== 'me'; }).map(function (a) { return { own: 1, a: a, ing: 1, fol: 1 }; }));
-            var body = JSON.stringify({ v: 1, id: s.id, people: people, app: 'cotalk', accounts: accounts, posts: posts, acts: acts, following: following, stat: stat });
+            var sbids = sbOn() && sbSt ? (sbSt.accounts || []).filter(function (a) { return sbLk(a.ckey) !== null; })
+                .sort(function (a, b) { return (dmIsUser(sbLk(b.ckey)) ? 1 : 0) - (dmIsUser(sbLk(a.ckey)) ? 1 : 0); }).map(function (a) { return a.id; }).slice(0, 30) : [];
+            var body = JSON.stringify({ v: 1, id: s.id, sbids: sbids, people: people, app: 'cotalk', accounts: accounts, posts: posts, acts: acts, following: following, stat: stat });
             if (body !== shareLast) {
                 var out = JSON.parse(body); out.at = stamp();
                 await Core.putFile(SHARE, await Core.sealWith(s.key, new TextEncoder().encode(JSON.stringify(out))));
@@ -3345,7 +3348,7 @@
             if (!shareCfg().id || !(sbCfg().bot && sbCfg().tag === sbTag())) await sbSetup();
             sbSt = await sbRpc('zz_state', {});
             if (await sbAccounts()) sbSt = await sbRpc('zz_state', {});
-            sbBuild(); sbErr = ''; sbWhy(''); sbArm();
+            sbBuild(); sbErr = ''; sbWhy(''); sbArm(); sbBridge();
         } catch (e) { sbErr = e.code || 'error'; console.warn('feed server', e.code || 'error', e.status || ''); }
         sbBusy = false; fdMerge();
         if (tab === 'feed') renderFeed();
@@ -3475,6 +3478,25 @@
                 }
             }, 60);
         });
+    }
+    var sbBridged = {};
+    async function sbBridge() {
+        if (!sbSt || !sbOn()) return;
+        var mine = {}; (sbSt.accounts || []).forEach(function (a) { mine[a.id] = 1; });
+        var fol = sbSt.follows || [], acts = [];
+        Object.keys(friendData).forEach(function (g) {
+            var d = friendData[g], fr = friendOf(g); if (!d || !fr || fr.sb || !followsMe(g)) return;
+            var ids = (d.sbids || []).filter(function (id) { return !mine[id]; }); if (!ids.length) return;
+            var their = {}; ids.forEach(function (id) { their[id] = 1; });
+            fol.forEach(function (f) {             // 친구가 보낸 서버 요청은 바로 수락
+                if (f.status !== 'ok' && their[f.follower] && mine[f.followee] && !sbBridged['a' + f.follower + f.followee]) { sbBridged['a' + f.follower + f.followee] = 1; acts.push({ t: 'accept', from: f.follower }); }
+            });
+            var has = fol.some(function (f) { return mine[f.follower] && their[f.followee]; });
+            var ck = sbCk(shareKey(sbMe()));
+            if (!has && ck && !sbBridged['f' + ids[0]]) { sbBridged['f' + ids[0]] = 1; acts.push({ t: 'follow', ckey: ck, to: ids[0] }); }
+        });
+        if (!acts.length) return;
+        try { await sbRpc('zz_act', { acts: acts }); sbAt = 0; setTimeout(function () { sbLoad(true); }, 800); } catch (e) { console.warn('feed bridge', e.code || 'error'); }
     }
     async function sbFollow(aid) {
         try { var r = (await sbRpc('zz_act', { acts: [{ t: 'follow', ckey: sbCk(shareKey(sbMe())), to: aid }] }))[0]; if (r && r.error) throw sbE(r.error); }
