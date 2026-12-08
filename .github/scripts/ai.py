@@ -752,6 +752,21 @@ REACT = re.compile(r'\[\s*반응\s*[:：]\s*([^\]\s|>]+)\s*(?:[|>]\s*([^\]]*?))?
 REACT_KEY = {'하트': 'heart', '좋아요': 'like', '체크': 'check', '웃겨요': 'laugh', '웃김': 'laugh', '놀라워요': 'wow', '놀람': 'wow', '슬퍼요': 'sad', '슬픔': 'sad',
              '싫어요': 'dislike', '하하': 'haha', '강조': 'emph', '물음표': 'ask'}
 REACT_NAME = {v: k for k, v in reversed(list(REACT_KEY.items()))}
+INSTA_ASK = re.compile(r'인스타|insta|디엠|DM|dm|게시물|게시글|피드|댓글|포스팅|업로드|팔로', re.I)
+INSTA_CMD = re.compile(r'\[\s*(인스타글|인스타확인|인스타댓글|디엠확인|디엠)\s*(?:[:：]\s*([^\]]*))?\]')
+INSTA_CMD_RULE = ('- {user}이(가) 인스타 일을 부탁하면 (글 올려 줘 · 댓글 확인해 줘 · 누구 게시물에 댓글 써 줘 · 디엠 확인해 줘 · 누구한테 디엠 보내 줘) '
+                  '진짜로 하려면 답장 안에 아래 줄을 한 줄씩 통째로 써. 이 줄들은 채팅에 안 보이고, 답장을 보낸 바로 뒤에 실제로 돼:\n'
+                  '  [인스타글: 올릴 게시물 내용 · 분위기 한 줄] → 내 인스타에 새 게시물을 올림 (사진 포함)\n'
+                  '  [인스타확인] → {user}의 게시물 · 내 게시물에 달린 댓글을 확인하고 마음 · 댓글 · 답글을 닮\n'
+                  '{more}'
+                  '- 부탁받은 게 아니면 쓰지 마. 쓰지 않았으면 "올렸어", "보냈어"라고 말하지 마. 쓸 때는 "올릴게", "지금 볼게"처럼 지금 하는 걸로 말해.\n'
+                  '- 캐릭터가 하기 싫거나 어울리지 않으면 거절해도 돼 (그땐 줄을 쓰지 마).')
+INSTA_CMD_SB = ('  [인스타댓글: @아이디 | 댓글 내용] → 그 사람의 가장 최근 게시물에 댓글\n'
+                '  [디엠확인] → 나한테 온 인스타 디엠을 확인하고 답장함\n'
+                '  [디엠: @아이디 | 보낼 내용이나 이유] → 그 사람에게 디엠을 보냄\n'
+                '- @아이디는 아래 "인스타 사람들"에 있는 것만. 없는 사람이면 하지 말고 누군지 물어봐.\n')
+
+
 REACT_RULE = ('- 진짜 메신저처럼 {user}의 말풍선에 반응을 달 수 있어: 한 줄을 통째로 [반응: {set}] 처럼 써 (마지막 메시지에 달림). '
               '다른 말풍선에 달고 싶으면 [반응: 하트 | 그 말풍선의 앞 몇 글자] 처럼 써. '
               '귀엽거나 웃기거나 고맙거나 슬픈 말엔 편하게 자주 달아도 돼 (한 번에 한두 개). 반응만 하고 답장을 안 써도 돼 (대화가 자연스럽게 끝나는 말일 때).\n'
@@ -1233,8 +1248,10 @@ def make_chat(store, cfg):
     u = C(cfg, 'user_name')
     target = bubble_target(cfg, pending)
     turns = chat_turns(store, cfg, int(C(cfg, 'history')), pending)
+    ask = bool(INSTA_ASK.search(' '.join(str(r.get('text') or '') for r in pending)))   # 인스타 부탁일 수 있을 때만 (평소엔 안 넣음)
+    ppl = insta_people(cfg) if ask else ''
     # 대화 자체는 주고받기로 넘기고, 상황·기억·쓰는 법은 시스템 쪽 뒷부분(매번 바뀌는 곳)에
-    prompt = (fix_josa(f"# 지금\n{date_label(day)} {t.strftime('%H:%M')}. 너는 {C(cfg, 'ai_name')}이고, 지금 {u}와(과) 카톡 중이야. 마지막에 온 {u}의 메시지에 이어서 답장해.\n\n") + weather_block(cfg) + couple_block(store, cfg) + todo_block(store, cfg) + feed_block(store, cfg) + dm_block(store, cfg) +
+    prompt = (fix_josa(f"# 지금\n{date_label(day)} {t.strftime('%H:%M')}. 너는 {C(cfg, 'ai_name')}이고, 지금 {u}와(과) 카톡 중이야. 마지막에 온 {u}의 메시지에 이어서 답장해.\n\n") + weather_block(cfg) + couple_block(store, cfg) + todo_block(store, cfg) + feed_block(store, cfg) + dm_block(store, cfg) + ppl +
               f"# 기억 (지금까지 알게 된 것)\n{memory(store)}\n\n"
               f"# 최근 편지\n{clip((store['letters'].get(max(store['letters'] or [''])) or {}).get('body'), 400) or '(없음)'}\n\n"
               f"{recent_rp(store, cfg)}"
@@ -1246,6 +1263,7 @@ def make_chat(store, cfg):
               f"{reply_style(cfg, pending, target)}"
               f"{names(cfg, P(cfg, 'photo', PHOTO_RULE))}" + (f"\n{names(cfg, PAY_RULE)}" if PAY_ON[0] else '') + names(cfg, sticker_rule()) + names(cfg, SONG_SHARE_RULE) + '\n' + names(cfg, GIFT_RULE)
               + '\n' + names(cfg, REACT_RULE.replace('{set}', REACT_SET[IMSG[0]]))
+              + (f"\n{names(cfg, INSTA_CMD_RULE.replace('{more}', INSTA_CMD_SB if ppl else ''))}" if ask else '')
               + (f"\n{names(cfg, CALL_RULE)}" if CALLS_ON and str(C(cfg, 'call_ai')) != 'off' else ''))
     if imgs:
         prompt += fix_josa(f'\n- {u}이(가) 사진을 보냈어 (첨부). 사진을 직접 보고 그 내용에 맞게 반응해.')
@@ -1278,6 +1296,8 @@ def make_chat(store, cfg):
     text = regex(cfg, text)
     rx = [(REACT_KEY.get(x, x), q) for x, q in REACT.findall(text) if REACT_KEY.get(x) or not re.search(r'[\w가-힣]', x)]
     text = REACT.sub('', text).strip()
+    icmd = INSTA_CMD.findall(text)
+    text = re.sub(r'\n{2,}', '\n', INSTA_CMD.sub('', text)).strip()
     at = stamp()
     rows = [{'id': new_id('a'), 'from': 'ai', 'text': b, 'at': at, 'model': model} for b in stk_keep(bubbles(cfg, text))] if text or not rx else []
     patch = {'chat': add_translation(cfg, rows) if rows else [],
@@ -1299,6 +1319,8 @@ def make_chat(store, cfg):
                 patch['react'][rid] = v[:8]
     patch.update(song_patch(pending, patch['chat']))
     patch.update(todo_patch(patch['chat']))
+    if icmd:
+        patch_merge(patch, insta_run(store, cfg, icmd))
     mem = make_memory(store, cfg, extra_chat=patch['chat'])
     if mem:
         patch.update(mem)
@@ -1791,6 +1813,89 @@ def feed_block(store, cfg, n=4):
     return head + '최근 게시물 (여기 적힌 것만 실제로 있어. 여기 없는 댓글 · 마음은 아직 안 한 거야):\n' + '\n'.join(lines) + '\n\n'
 
 
+def insta_people(cfg):
+    """채팅에서 인스타 부탁할 때: 디엠 · 댓글 보낼 수 있는 사람들 (같이 쓰는 피드 · 공용 서버일 때만)"""
+    box, _ = dm_sb(cfg)
+    st = sb_state(box) if box is not None else None
+    if not st:
+        return ''
+    last = {}
+    for p in st.get('posts') or []:
+        last[p.get('account')] = p
+    rows = []
+    for o in (st.get('people') or [])[:40]:
+        if not o.get('handle'):
+            continue
+        nm, _ = sb_who(cfg, o)
+        lp = last.get(o['id'])
+        rows.append(f"- {names(cfg, nm)}" + (f" · 최근 게시물: \"{clip(lp.get('text') or '(사진)', 50)}\"" if lp else ''))
+    return ('# 인스타 사람들 (디엠 · 댓글 보낼 수 있는 사람)\n' + '\n'.join(rows) + '\n\n') if rows else ''
+
+
+def insta_find(st, h):
+    h = re.sub(r'^@', '', str(h or '').strip()).lower()
+    if not h:
+        return None
+    ppl = st.get('people') or []
+    return (next((o for o in ppl if str(o.get('handle') or '').lower() == h), None) or
+            next((o for o in ppl if str(o.get('name') or '').strip().lower() == h), None))
+
+
+def patch_merge(a, b):
+    """채팅 patch(a)에 다른 일의 patch(b)를 합침: 목록은 이어 붙이고, 사전은 합치고, 나머지는 없을 때만"""
+    for k, v in (b or {}).items():
+        if isinstance(v, list) and isinstance(a.get(k), list):
+            a[k] = a[k] + v
+        elif isinstance(v, dict) and isinstance(a.get(k), dict):
+            a[k] = dict(a[k], **v)
+        elif k not in a:
+            a[k] = v
+    return a
+
+
+def insta_run(store, cfg, cmds):
+    """채팅에서 부탁받은 인스타 일을 실제로: cmds = [(종류, 내용)] → 대화 파일에 넣을 patch"""
+    out, done = {}, set()
+    box, ck = dm_sb(cfg)
+    for kind, arg in cmds[:4]:
+        arg = re.sub(r'\s+', ' ', arg or '').strip()
+        try:
+            if kind == '인스타글' and 'post' not in done:
+                done.add('post')
+                r = make_post(store, cfg, hint=arg or '지금 하고 싶은 얘기')
+                print('[채팅 부탁] 게시물 ' + ('올림' if r.get('post_new') else '못 올림'))
+                if r.get('post_new'):
+                    patch_merge(out, r)
+            elif (kind == '인스타확인' or (kind == '인스타댓글' and '|' not in arg)) and 'feed' not in done:
+                done.add('feed')
+                patch_merge(out, make_feed(store, cfg))
+                print('[채팅 부탁] 댓글 확인')
+            elif kind == '인스타댓글' and box is not None:
+                st = sb_state(box) or {}
+                h, _, txt = arg.partition('|')
+                o = insta_find(st, h)
+                ps = [p for p in st.get('posts') or [] if o and p.get('account') == o['id']]
+                if ps and txt.strip():
+                    r = sb_call('bot_act', {'k': sb_key(box), 'acts': [{'t': 'comment', 'ckey': ck, 'post': ps[-1]['id'], 'lid': new_id('c'),
+                                                                         'text': clip(txt.strip(), 300), 'at': stamp()}]}) or []
+                    print(f'[채팅 부탁] 댓글 {sum(1 for x in r if not isinstance(x, dict))}개')
+                else:
+                    print('[채팅 부탁] 댓글 달 게시물 못 찾음')
+            elif kind == '디엠확인' and 'dmr' not in done and box is not None:
+                done.add('dmr')
+                print(f'[채팅 부탁] 디엠 답장 {dm_run()}개')
+            elif kind == '디엠' and arg and box is not None:
+                who_, _, why_ = arg.partition('|')
+                o = insta_find(sb_state(box) or {}, who_)
+                if o:
+                    print(f"[채팅 부탁] 디엠 {dm_run({'to': o['id'], 'why': clip(why_.strip() or '안부 인사', 300), 'c': CHAR})}개")
+                else:
+                    print('[채팅 부탁] 디엠 상대 못 찾음')
+        except (SystemExit, Exception) as e:
+            print(f'[채팅 부탁 못 함] {kind} {type(e).__name__}')
+    return out
+
+
 def post_due(store, cfg, t=None):
     """캐릭터가 게시물 올릴 때 (하루 0~2개쯤: 10~30시간 간격, 밤엔 안 올림)"""
     if not C(cfg, 'feed_auto'):
@@ -2195,7 +2300,7 @@ def chat_photos(cfg, rows):
     return out
 
 
-def make_post(store, cfg):
+def make_post(store, cfg, hint=''):
     t = now()
     day = t.strftime('%Y-%m-%d')
     shared, ak = feed_shared(), feed_ak()
@@ -2212,6 +2317,7 @@ def make_post(store, cfg):
               f"# 기억\n{memory(store)}\n\n# 최근 대화\n{history(store, cfg, 20, 3) or '(최근 대화 없음)'}\n\n" +
               (f"# {C(cfg, 'ai_name')}의 고정 외형 (사진에 {C(cfg, 'ai_name')}이(가) 나오면 이 모습 그대로)\n{clip(str(C(cfg, 'feed_look')), 800)}\n\n" if str(C(cfg, 'feed_look') or '').strip() else '') +
               f"# 이번 사진 종류 (꼭 이렇게)\n{names(cfg, shot[1])}. 지금 상황 · 하는 일에 어울리는 구체적인 장면으로. photo 설명도 이 종류에 맞게.\n\n" +
+              (f"# {C(cfg, 'user_name')}이(가) 채팅으로 부탁한 게시물 (꼭 이 내용으로, 캐릭터답게. 사진 종류보다 이게 먼저)\n{clip(hint, 300)}\n\n" if hint else '') +
               f"# 예전에 올린 게시물 (최근 것이 위) — 이것들과 비슷하면 안 됨\n{old_block}\n\n"
               f"# 할 일\n{names(cfg, P_plus(cfg, 'post', POST_RULE).replace('{where}', feed_where(cfg)))}{feed_lang_rule(cfg)}\n" + note(cfg))
     sp = system_prompt(cfg, scan_text(store, cfg))
@@ -4435,7 +4541,10 @@ def main():
                         sb_push(box.get('feed'), box.get('feed_acts'), user_keys() + ([] if share_cfg(box).get('ai') is False else char_ids()), box)
                     except Exception as e:
                         print(f'[피드 서버에 못 올림] {type(e).__name__}')
-            return
+            if 'chat' not in patch and 'answered_upto' not in patch:
+                return
+            # 채팅 답장 + 채팅에서 부탁받은 인스타 일 → 피드는 위에서 저장, 대화는 아래에서 (피드 것은 빼고)
+            patch = {k: v for k, v in patch.items() if k not in ('fs', 'ak', 'post_new', 'feed_ai', 'feed_seen', 'feed_prof', 'feed_next', 'feed_try', 'feed_fr', 'feed_ftry', 'feed_fdone')}
         write(STORE, apply(load_store(), patch))
         try:
             write_widget_all()
