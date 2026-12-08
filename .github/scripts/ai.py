@@ -2321,7 +2321,7 @@ def feed_due(store, wait=240):
     """tick: 내 게시물 · 댓글에 아직 반응 안 했고, 앱이 먼저 처리할 틈(4분: Actions 가 늦게 뜨면 같이 답하게 돼서)이 지났으면 (앱을 바로 닫아도 알아서 반응)"""
     shared = feed_shared()
     cut = stamp(now() - timedelta(seconds=wait))
-    if (feed_box(store).get('feed_try') or '') > stamp(now() - timedelta(minutes=20)):
+    if (feed_box(store).get('feed_try') or '') > stamp(now() - timedelta(minutes=3)):
         return False                                 # 방금 해 봤는데 못 했으면 20분 쉬었다가
     for p, new_c in feed_pending(feed_box(store), shared):
         if max([p['at']] + [c['at'] for c in new_c]) <= cut:
@@ -3079,7 +3079,7 @@ def friend_due(store, cfg, rec=None, aks=('ai',)):
     rec = rec if rec is not None else store
     if not ((cfg.get('feed_friends') and share_cfg(cfg).get('on')) or sb_key(cfg)):
         return False
-    if (rec.get('feed_ftry') or '') > stamp(now() - timedelta(minutes=20)):
+    if (rec.get('feed_ftry') or '') > stamp(now() - timedelta(minutes=3)):
         return False
     return bool(friend_pending(store, cfg, friends_fetch(cfg), rec, aks))
 
