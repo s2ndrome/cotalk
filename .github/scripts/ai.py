@@ -3379,7 +3379,7 @@ def apply_feed_friends(store, patch, rec=None):
             p = next((y for y in feed_list(store) if y['id'] == x['pid']), None)
             if p:
                 ids = {c['id'] for c in p.get('comments') or []}
-                p.setdefault('comments', []).extend(c for c in x['comments'] if c['id'] not in ids and not feed_dup(p.get('comments'), c))
+                p.setdefault('comments', []).extend([c for c in x['comments'] if c['id'] not in ids and not feed_dup(p.get('comments'), c)])   # 이미 있던 것과만 비교 (같이 온 댓글끼리는 안 버림)
         else:
             acts = rec.setdefault('feed_acts', [])
             a = next((y for y in acts if y.get('f') == x['f'] and y.get('pid') == x['pid']), None)
@@ -3387,7 +3387,7 @@ def apply_feed_friends(store, patch, rec=None):
                 a = {'f': x['f'], 'pid': x['pid'], 'likes': [], 'comments': []}
                 acts.append(a)
             ids = {c['id'] for c in a.get('comments') or []}
-            a.setdefault('comments', []).extend(c for c in x['comments'] if c['id'] not in ids and not feed_dup(a.get('comments'), c))
+            a.setdefault('comments', []).extend([c for c in x['comments'] if c['id'] not in ids and not feed_dup(a.get('comments'), c)])   # 이미 있던 것과만 비교 (같이 온 댓글끼리는 안 버림)
             if x.get('like') and x['like'] not in (a.get('likes') or []):
                 a.setdefault('likes', []).append(x['like'])
             rec['feed_acts'] = acts[-500:]
@@ -3474,7 +3474,7 @@ def apply_feed(box, patch):
         if f.get('like') and ak not in (p.get('likes') or []):
             p.setdefault('likes', []).append(ak)
         ids = {c['id'] for c in p.get('comments') or []}
-        p.setdefault('comments', []).extend(c for c in f.get('comments') or [] if c['id'] not in ids and not feed_dup(p.get('comments'), c))
+        p.setdefault('comments', []).extend([c for c in f.get('comments') or [] if c['id'] not in ids and not feed_dup(p.get('comments'), c)])   # 이미 있던 것과만 비교 (같이 온 댓글끼리는 안 버림)
         if not shared:
             p['ai_at'] = max(p.get('ai_at') or '', f.get('upto') or '')
     for pid, up in (patch.get('feed_seen') or {}).items():
