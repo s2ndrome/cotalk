@@ -5574,6 +5574,7 @@
             ((store.song || {}).title ? '<div class="st-state"><b>' + esc(store.song.title + ' — ' + store.song.artist) + '</b><small>' + esc(store.song.say || '') + (store.song.url ? ' · <a href="' + esc(store.song.url) + '" target="_blank" rel="noopener">스포티파이</a>' : '') + '</small></div>' : '') +
             ((store.now || {}).doing ? '<div class="st-state"><b>' + esc(store.now.doing + (store.now.place ? ' · ' + store.now.place : '')) + '</b><small>' + esc(store.now.think || '') + '</small></div>' : '') + '</details>');
 
+        h.push('<div class="card"><button class="btn small" id="newsOpen" type="button">업데이트 소식 보기</button></div>');
         // 오류 · 버그 제보 (공용 서버로 · 서버 관리자에게 알림)
         h.push('<details class="card"><summary>오류 · 버그 제보</summary>' +
             '<p class="desc">어디서 무엇을 했을 때 어떻게 됐는지 적어 주세요. 대화 내용 · 열쇠 · 비밀번호는 적지 마세요.</p>' +
@@ -5829,6 +5830,7 @@
     }
     // ---------------------------------------------------------------- 오류 제보 (공용 서버 · 관리자에게 알림)
     function bindBugAdm() {
+        if ($('#newsOpen')) $('#newsOpen').onclick = function () { newsShow(true); };
         if ($('#bugGo')) $('#bugGo').onclick = async function () {
             var t = $('#bugT').value.trim(); if (!t) return toast('내용을 적어 주세요');
             var info = ['cotalk', (document.querySelector('meta[name=build]') || {}).content || '', (navigator.userAgent.match(/(iPhone|iPad|Android|Mac OS X|Windows NT)[^;)]*/) || [''])[0], innerWidth + 'x' + innerHeight].join(' · ');
@@ -6341,6 +6343,40 @@
         var sub = null; try { sub = await (await navigator.serviceWorker.ready).pushManager.getSubscription(); } catch (e) {}
         el.textContent = Notification.permission === 'denied' ? '차단됨 (기기 설정에서 허용)' : sub ? '켜짐' : '꺼짐';
     }
+    // ---------------------------------------------------------------- 업데이트 소식 (새 버전이면 앱 열 때 한 번 팝업)
+    var NEWS = [
+        { v: '12.12', t: '12월 12일', items: [
+            '인스타 디엠에서 사진을 보낼 수 있어요 (입력창 왼쪽 카메라 버튼)',
+            '앱을 지웠다 다시 깔면 꺼진 알림 · 공용 서버 로그인을 다시 켜라고 알려 줘요',
+            '오래된 내 인스타 게시물이 목록에서 사라지던 것 고침',
+            '캐릭터 인스타 사진이 안 붙고 글만 올라가던 것 고침 (사진 모델이 막히면 다른 지역으로 다시 시도)',
+            'GitHub 사용 한도에 자주 걸리던 것 줄임 (친구 확인 · 파일 확인 방식 바꿈)'] },
+        { v: '12.09', t: '12월 9일', items: [
+            '인스타 댓글에 마음(하트)을 누를 수 있고 마음 수도 보여요',
+            '같은 공용 세계관 사람(유저 포함) 게시물에 캐릭터가 댓글을 더 자주 달아요',
+            '공용 세계관에 내 유저 계정도 넣을 수 있어요 (설정 → 친구 → 공용 세계관)',
+            '긴 캐릭터 설정 · 소개가 잘리던 것 고침',
+            '캐릭터가 인스타에 안 올렸으면서 올렸다고 하던 것 고침'] },
+        { v: '12.08', t: '12월 8일', items: [
+            '채팅으로 부탁하면 캐릭터가 실제로 인스타 글 · 댓글 · 디엠을 해요',
+            '캐릭터가 한 번에 단 댓글 중 하나가 사라지던 것 고침',
+            '친분도: 관계에 적은 친분 %에 따라 마음 · 댓글 빈도와 말투가 달라져요',
+            '공용 세계관 · 소속 · 소개 공유',
+            '팔로우 · 맞팔 · 팔로워 수가 세 사이트에서 같게'] }
+    ];
+    function newsShow(all) {
+        var list = all ? NEWS : NEWS.slice(0, 1);
+        sheet('업데이트 소식', list.map(function (n) {
+            return '<p class="desc"><b>' + esc(n.t) + '</b></p><ul class="news-l">' + n.items.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul>';
+        }).join('') + (all ? '' : '<div class="btns"><button type="button" class="btn small" id="newsAll">지난 소식도 보기</button><button type="button" class="btn small primary" id="newsOk">확인</button></div>'));
+        var a = $('#newsAll'); if (a) a.onclick = function () { newsShow(true); };
+        var o = $('#newsOk'); if (o) o.onclick = function () { $('#sheet').hidden = true; };
+        try { localStorage.setItem('news_seen', NEWS[0].v); } catch (e) {}
+    }
+    setTimeout(function () {
+        var seen = ''; try { seen = localStorage.getItem('news_seen') || ''; } catch (e) {}
+        if (seen !== NEWS[0].v && cfgReady() && $('#sheet').hidden) newsShow(false);
+    }, 2500);
     async function backCheck() {           // 앱을 지웠다 다시 깔면 이 기기의 알림 · 공용 서버 로그인이 풀림 → 다시 켜라고 알려 줌
         if (!cfgReady()) return;
         var k = 'back_ck:' + Core.repo(), last = 0; try { last = +localStorage.getItem(k) || 0; } catch (e) {}
@@ -6351,6 +6387,7 @@
             try { needPush = !(await (await navigator.serviceWorker.ready).pushManager.getSubscription()); } catch (e) {}
         }
         if (!needSb && !needPush) return;
+        if (!$('#sheet').hidden) return;                 // 다른 창(업데이트 소식 등)이 떠 있으면 다음에
         try { localStorage.setItem(k, String(Date.now())); } catch (e) {}
         sheet('다시 켜 주세요', '<p class="desc">이 기기에서 꺼져 있는 게 있어요. 앱을 지웠다 다시 깔면 기기에 저장된 알림 · 로그인이 풀려요. 대화 · 기억은 그대로예요.</p>' +
             (needPush ? '<div class="btns"><button type="button" class="btn primary" id="bkPush">알림 다시 켜기</button></div>' : '') +
