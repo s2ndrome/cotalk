@@ -732,14 +732,14 @@
         if (m.video) body += vidHTML(m);
         var cm = CALL_RE.exec(vis);
         if (m.call) {
-            var ck = m.call === 'face' ? '페이스톡' : '보이스톡';
+            var ck = callKo(m.call);
             body += '<div class="bub callcard" data-callback="' + m.call + '"><span class="ci">' + pg(m.call === 'face' ? 'video' : 'phone') + '</span><span>' +
-                (m.dur ? ck + ' 해요<small>' + dur(m.dur) + '</small>' : '취소된 ' + ck + '<small>눌러서 다시 걸기</small>') + '</span></div>';
+                (m.dur ? ck + (isImsg() ? '' : ' 해요') + '<small>' + dur(m.dur) + '</small>' : '취소된 ' + ck + '<small>눌러서 다시 걸기</small>') + '</span></div>';
             vis = '';
         } else if (cm) {
             var st = { answered: '통화함', declined: '거절함', missed: '부재중' }[m.call_state] || (me ? '' : '눌러서 받기');
             body += '<div class="bub callcard" data-callback="' + (cm[1] === '페이스톡' ? 'face' : 'voice') + '"' + (me ? '' : ' data-callin="' + esc(m.id) + '"') + '><span class="ci">' +
-                pg(cm[1] === '페이스톡' ? 'video' : 'phone') + '</span><span>' + (m.call_state === 'missed' || m.call_state === 'declined' ? '부재중 ' : '') + cm[1] + '<small>' + st + '</small></span></div>';
+                pg(cm[1] === '페이스톡' ? 'video' : 'phone') + '</span><span>' + (m.call_state === 'missed' || m.call_state === 'declined' ? '부재중 ' : '') + callKo(cm[1] === '페이스톡' ? 'face' : 'voice') + '<small>' + st + '</small></span></div>';
             vis = '';
         } else if (m._receipt) {
             body += receiptHTML(m);
@@ -1633,7 +1633,7 @@
         if (m.img) return '사진을 보냈습니다.';
         if (m.audio) return '음성메시지';
         if (m.video) return '동영상';
-        if (m.call) return (m.call === 'face' ? '페이스톡' : '보이스톡') + (m.dur ? ' 해요 ' + dur(m.dur) : ' 취소');
+        if (m.call) return callKo(m.call) + (m.dur ? (isImsg() ? ' ' : ' 해요 ') + dur(m.dur) : ' 취소');
         if (payOn() && PAY_RE.test(visible(m.text))) return '송금 ' + won(PAY_RE.exec(visible(m.text))[1]);
         if (GIFT_RE.test(visible(m.text))) return '🎁 선물 ' + giftOf(m).name;
         if (TODO_RE.test(visible(m.text))) { var tq = TODO_RE.exec(visible(m.text)); return (tq[1] === '완료' ? '할 일 완료: ' : '할 일: ') + tq[2]; }
@@ -2232,31 +2232,33 @@
     var CALLS_ON = true;
     if ($('#btnCall')) $('#btnCall').onclick = function () {
         var r = this.getBoundingClientRect();
-        menu(r.left - 90, r.bottom + 4, [['보이스톡', function () { startCall('voice'); }, 'phone'], ['페이스톡', function () { startCall('face'); }, 'video']]);
+        var io = isImsg();
+        menu(r.left - 90, r.bottom + 4, [[io ? '음성 통화' : '보이스톡', function () { startCall('voice'); }, 'phone'], [io ? 'FaceTime' : '페이스톡', function () { startCall('face'); }, 'video']]);
     };
     function checkIncoming(rows) {
-        if (!CALLS_ON || call) return;
+        if (call) return;
         (rows || []).forEach(function (m) {
             if (call || m.from !== 'ai' || m.call_state || handledCalls[m.id] || !CALL_RE.test(visible(m.text))) return;
             if (Date.now() - new Date(m.at).getTime() > 3 * 60000) return;     // 3분 지난 건 부재중으로만
             ringIn(m);
         });
     }
+    function callKo(k) { return k === 'face' ? (isImsg() ? 'FaceTime' : '페이스톡') : (isImsg() ? '음성 통화' : '보이스톡'); }
     function callUI(phase) {
-        var c = $('#call'), face = call.kind === 'face';
-        c.hidden = false; c.className = 'call' + (face ? ' face' : '') + (phase === 'incoming' || phase === 'dialing' ? ' ringing' : '') + (phase === 'on' ? ' on' : '');
+        var c = $('#call'), face = call.kind === 'face', io = isImsg();      // 아이메시지 테마: 아이폰 전화 · FaceTime 화면
+        c.hidden = false; c.className = 'call' + (face ? ' face' : '') + (io ? ' ios' : '') + (phase === 'incoming' || phase === 'dialing' ? ' ringing' : '') + (phase === 'on' ? ' on' : '') + (phase ? ' ph-' + phase : '');
         $('#callBg').style.backgroundImage = 'url("' + avURL + '")';
         $('#callAv').src = avURL; $('#callName').textContent = C('ai_name') || 'AI';
-        $('#callKind').textContent = face ? '페이스톡' : '보이스톡';
+        $('#callKind').textContent = io ? (face ? 'FaceTime' : '') : face ? '페이스톡' : '보이스톡';
         var B = function (cls, icon, label, fn) { return { cls: cls, icon: icon, label: label, fn: fn }; }, btns;
         if (phase === 'incoming') {
-            $('#callState').textContent = (face ? '페이스톡' : '보이스톡') + ' 수신 중…';
-            btns = [B('no', pg('x'), '거절', function () { declineCall('declined'); }), B('yes', pg(face ? 'video' : 'phone'), '수락', acceptCall)];
+            $('#callState').textContent = io ? (face ? 'FaceTime 영상…' : '휴대전화') : (face ? '페이스톡' : '보이스톡') + ' 수신 중…';
+            btns = [B('no', io ? pg('phone', 'hang') : pg('x'), '거절', function () { declineCall('declined'); }), B('yes', pg(face ? 'video' : 'phone'), io ? '응답' : '수락', acceptCall)];
         } else {
-            if (phase === 'dialing') $('#callState').textContent = '연결 중…';
-            btns = [B(call.muted ? 'off' : '', pg(call.muted ? 'micoff' : 'mic'), call.muted ? '음소거 해제' : '음소거', function () { call.muted = !call.muted; callUI(call.phase); }),
+            if (phase === 'dialing') $('#callState').textContent = io ? (face ? 'FaceTime…' : '전화 거는 중…') : '연결 중…';
+            btns = [B(call.muted ? 'off' : '', pg(call.muted ? 'micoff' : 'mic'), io ? '소리 끔' : call.muted ? '음소거 해제' : '음소거', function () { call.muted = !call.muted; callUI(call.phase); }),
                     B(cfgCap() ? 'off' : '', pg('captions'), '자막', function () { capOn(!cfgCap()); callUI(call.phase); })];
-            if (face) btns.push(B('', pg('flip'), '카메라 전환', flipCam));
+            if (face) btns.push(B('', pg('flip'), io ? '전환' : '카메라 전환', flipCam));
             btns.push(B('end', pg('phone', 'hang'), '종료', function () { endCall(); }));
         }
         call.phase = phase;
@@ -6437,7 +6439,8 @@
     var NEWS = [
         { v: '12.12c', t: '12월 12일 (저녁)', items: [
             '보이스톡 · 페이스톡이 다시 생겼어요 (채팅방 오른쪽 위 전화 버튼). 설정 → 보이스톡 · 페이스톡에서 목소리 · 대답 속도 등을 바꿀 수 있어요',
-            '통화 시간 제한 없이 길게 통화해도 안 끊기고 이어져요. 캐릭터가 가끔 먼저 전화를 걸기도 해요 (설정에서 끌 수 있어요)'] },
+            '통화 시간 제한 없이 길게 통화해도 안 끊기고 이어져요. 캐릭터가 가끔 먼저 전화를 걸기도 해요 (설정에서 끌 수 있어요)',
+            '아이메시지 테마에서는 아이폰 전화 · FaceTime 화면으로 보여요'] },
         { v: '12.12b', t: '12월 12일 (오후)', items: [
             '캐릭터가 이모티콘 쓰는 빈도를 정할 수 있어요 (설정 → 이모티콘: 안 씀 · 가끔 · 자주 · 아주 자주)',
             '이모티콘 보내 달라고 하면 보냈다고 말만 하고 안 보내던 것 고침',
