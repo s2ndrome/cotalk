@@ -187,7 +187,7 @@ DEFAULTS = {
     'nudge_mode': 'gap',
     'call_model': 'gemini-3.8-live',
     'call_voice': 'Charon',
-    'call_ai': 'off',
+    'call_ai': 'some',
     'call_provider': 'auto',
     'call_location': 'us-central1',
     'eleven_agent': '',
@@ -743,7 +743,7 @@ def memory(store):
 # ---------------------------------------------------------------- 답을 말풍선으로
 PHOTO = re.compile(r'\(\s*사진\s*[:：]\s*([^()]+?)\s*\)')
 CALL = re.compile(r'\[\s*(보이스톡|페이스톡)\s*\]')
-CALLS_ON = False          # 보이스톡 · 페이스톡 꺼 둠: 캐릭터가 [보이스톡] 으로 먼저 걸지 않음
+CALLS_ON = True
 PAY = re.compile(r'\[\s*송금\s*[:：]\s*[\d,]+\s*원?\s*(?:[/|·][^\]]*)?\]')
 PAY_RULE = ('- 아주 가끔, 정말 어울릴 때만(밥 사주고 싶을 때, 고생했을 때, 장난으로 등) 말풍선 하나를 통째로 [송금: 30,000원 / 짧은 메모] 로 써서 '
             '{user}에게 카카오페이 송금을 보낼 수 있어. 메모는 빼도 돼. 자주 하지 마.\n'
@@ -3770,7 +3770,7 @@ def make_call(cfg, kind='voice'):
     model = str(C(cfg, 'call_model')).strip()
     if model in RETIRED_LIVE or 'preview' in model and 'native-audio' in model:
         model = DEFAULTS['call_model']                     # 종료된 미리보기 모델 → 현재 모델로
-    info = {'model': model, 'voice': str(C(cfg, 'call_voice')), 'at': stamp(), 'exp': (t + timedelta(minutes=10)).isoformat()}
+    info = {'model': model, 'voice': str(C(cfg, 'call_voice')), 'at': stamp(), 'exp': (t + timedelta(minutes=10)).isoformat(), 'weather': weather_lines(cfg)}
     prov = str(C(cfg, 'call_provider'))
     if kind == 'face' and str(C(cfg, 'call_face')) == 'google':
         prov = 'vertex' if (os.environ.get('VERTEX_JSON') or '').strip() else 'studio'   # 페이스톡은 화면을 볼 수 있는 구글로
