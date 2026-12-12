@@ -3931,7 +3931,7 @@
             var me = d.from_acc === pg.me, nx = t.l[i + 1], tail = !nx || nx.from_acc !== d.from_acc;
             h += '<div class="dm-m ' + (me ? 'me' : 'you') + (tail ? ' tail' : '') + (d.pend ? ' pend' : '') + (d.fail ? ' fail' : '') + '">' +
                 (!me ? (tail ? dmAv(p, 'dm-mav') : '<span class="dm-mav"></span>') : '') +
-                '<span class="dm-b">' + (d.image ? '<img data-fenc="' + esc((d.mine ? (shareCfg().id || '') : p.fid) + '|sb:' + d.image) + '" alt="">' : '') + (d.text ? esc(d.text) : '') + '</span>' +
+                '<span class="dm-b' + (d.image && !d.text ? ' pic' : '') + '">' + (d.image ? '<img data-fenc="' + esc((d.mine ? (shareCfg().id || '') : p.fid) + '|sb:' + d.image) + '" alt="">' : '') + (d.text ? esc(d.text) : '') + '</span>' +
                 (tail ? '<small class="dm-t">' + (d.fail ? '못 보냄' : d.pend ? '보내는 중' : esc(dmWhen(dmAt(d)))) + '</small>' : '') + '</div>';
         });
         h += '</div>';
@@ -6346,7 +6346,7 @@
     // ---------------------------------------------------------------- 업데이트 소식 (새 버전이면 앱 열 때 한 번 팝업)
     var NEWS = [
         { v: '12.12', t: '12월 12일', items: [
-            '인스타 디엠에서 사진을 보낼 수 있어요 (입력창 왼쪽 카메라 버튼)',
+            '인스타 디엠에서 사진을 보낼 수 있어요 (입력창 왼쪽 카메라 버튼). 사진만 보내면 말풍선 없이 사진만 보여요',
             '앱을 지웠다 다시 깔면 꺼진 알림 · 공용 서버 로그인을 다시 켜라고 알려 줘요',
             '오래된 내 인스타 게시물이 목록에서 사라지던 것 고침',
             '캐릭터 인스타 사진이 안 붙고 글만 올라가던 것 고침 (사진 모델이 막히면 다른 지역으로 다시 시도)',
