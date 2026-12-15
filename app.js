@@ -2230,6 +2230,8 @@
         }).catch(function () {});
     }
     checkBuild();
+    setInterval(function () { if (!document.hidden) checkBuild(); }, 1800000);      // 오래 켜 둔 탭도 새 버전으로 (예전 코드가 계속 GitHub 를 쓰지 않게)
+    document.addEventListener('visibilitychange', function () { if (!document.hidden) checkBuild(); });
     var LIVE_URL = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1alpha.GenerativeService.BidiGenerateContentConstrained?access_token=';
     var CALLS_ON = true;
     if ($('#btnCall')) $('#btnCall').onclick = function () {
