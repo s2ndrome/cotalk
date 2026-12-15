@@ -2230,6 +2230,17 @@
         }).catch(function () {});
     }
     checkBuild();
+    document.addEventListener('click', async function (e) {      // 설정 → 이 기기 → GitHub 사용량 보기
+        if (!e.target.closest || !e.target.closest('#ghUseBtn')) return;
+        var r = null; try { r = await Core.ghRate(); } catch (x) {}
+        var u = Core.ghUse(), fmt = function (ms) { var d = new Date(ms), h = d.getHours(); return (h < 12 ? '오전 ' : '오후 ') + ((h % 12) || 12) + ':' + String(d.getMinutes()).padStart(2, '0'); };
+        var l = [];
+        if (r && r.limit) l.push('지금 ' + r.used + ' / ' + r.limit + '번 씀 (모든 기기 · 앱 합쳐서). ' + fmt(r.reset) + '에 0으로 돌아가요.');
+        l.push('', '최근 1시간 이 앱이 쓴 것: ' + u.total + '번');
+        u.top.slice(0, 8).forEach(function (x) { l.push('· ' + x[0] + ' ' + x[1] + '번'); });
+        if (!u.top.length) l.push('· 아직 없음');
+        alert(l.join('\n'));
+    });
     setInterval(function () { if (!document.hidden) checkBuild(); }, 1800000);      // 오래 켜 둔 탭도 새 버전으로 (예전 코드가 계속 GitHub 를 쓰지 않게)
     document.addEventListener('visibilitychange', function () { if (!document.hidden) checkBuild(); });
     var LIVE_URL = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1alpha.GenerativeService.BidiGenerateContentConstrained?access_token=';
@@ -3022,7 +3033,15 @@
         Object.keys(friendData).forEach(function (fid) { Object.keys(friendData[fid].accounts || {}).forEach(function (a) { if (fOn(fid, a)) ks.push('f.' + fid + '.' + a); }); });
         return ks;
     }
-    async function fImgLoad(v) {
+    var fImgMiss = {}, fImgWait = {};      // 못 받은 사진은 10분 동안 다시 안 받음 · 같은 사진 동시에 한 번만 (화면을 다시 그릴 때마다 GitHub 를 부르지 않게)
+    function fImgLoad(v) {
+        if (fImgMiss[v] && Date.now() - fImgMiss[v] < 600000) return Promise.resolve('');
+        if (fImgWait[v]) return fImgWait[v];
+        fImgWait[v] = fImgLoad0(v).then(function (u) { if (!u) fImgMiss[v] = Date.now(); return u; }, function (e) { fImgMiss[v] = Date.now(); throw e; })
+            .finally(function () { delete fImgWait[v]; });
+        return fImgWait[v];
+    }
+    async function fImgLoad0(v) {
         var i = v.indexOf('|'); if (v.slice(i + 1, i + 4) === 'sb:') return sbImg(v.slice(i + 4));
         var fr = friendOf(v.slice(0, i)); if (!fr || fr.sb) return '';
         var t = await Core.readOther(fr.r, fr.b, v.slice(i + 1)); if (!t) return '';
@@ -5688,6 +5707,7 @@
         // 10. 이 기기
         h.push('<details class="card"><summary>이 기기</summary>' +
             '<p class="desc">저장소: <b>' + esc(Core.repo()) + '</b> · <a href="https://github.com/' + esc(Core.repo()) + '/actions" target="_blank" rel="noopener">Actions 기록 열기</a></p>' +
+            '<div class="fld"><div class="lbl">GitHub 사용량</div><p class="desc">1시간에 5000번까지 (t · cotalk 같이). 이 앱이 무엇에 많이 썼는지 보여 줘요.</p><button type="button" class="btn small" id="ghUseBtn">사용량 보기</button></div>' +
             '<div class="fld"><div class="lbl">답장 알림 <span class="cnt" id="pushState">확인 중…</span></div>' +
             '<p class="desc">아이폰은 사파리 공유 → <b>홈 화면에 추가</b>한 앱에서 켜야 해요 (iOS 16.4 이상).</p>' +
             '<label class="chk"><input type="checkbox" id="pushPreview"' + (pushPrev() ? ' checked' : '') + '> 알림에 메시지 내용 보이기</label>' +
@@ -6451,7 +6471,9 @@
     var NEWS = [
         { v: '12.15', t: '12월 15일', items: [
             'GitHub 사용 한도에 걸리면 언제 풀리는지와, 이 기기에서 무엇이 많이 썼는지 보여 줘요',
-            '한도가 얼마 안 남으면 답장 확인을 천천히 해서 덜 써요'] },
+            '한도가 얼마 안 남으면 답장 확인을 천천히 해서 덜 써요',
+            '없는 사진을 화면을 그릴 때마다 GitHub 에 다시 물어보던 것 고침 (한도가 빨리 닳던 원인)',
+            '설정 → 이 기기 → GitHub 사용량 보기'] },
         { v: '12.14', t: '12월 14일', items: [
             '디엠에 들어가면 피드로 튕겨 나가던 것 고침',
             '쭌스타 · t 의 내 계정과 내 캐릭터가 주고받은 디엠도 메시지 목록에 보여요',
