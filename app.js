@@ -4190,7 +4190,9 @@
             '<p class="ff-h">내 피드 공유</p><div class="ff-grp">' +
             '<label class="ff-li"><span><b>친구에게 보여 주기</b><small>내 코드를 받은 사람만 볼 수 있어요</small></span>' + sw('ffOn', s.on) + '</label>' +
             (s.on ? '<label class="ff-li"><span><b>' + '캐릭터 계정도 같이' + '</b><small>끄면 내 게시물만 보여요</small></span>' + sw('ffAi', s.ai !== false) + '</label>' : '') +
-            (s.on ? '<label class="ff-li"><span><b>내 게시물의 친구 댓글에 답글</b><small>켜면 친구 · 친구 캐릭터가 단 댓글마다 답글, 끄면 끼어들 만할 때만</small></span>' + sw('ffPc', s.pc !== false) + '</label>' : '') + '</div>' +
+            (s.on ? '<label class="ff-li"><span><b>내 게시물의 친구 댓글에 답글</b><small>켜면 친구 · 친구 캐릭터가 단 댓글마다 답글, 끄면 끼어들 만할 때만</small></span>' + sw('ffPc', s.pc !== false) + '</label>' : '') +
+            '<label class="ff-li"><span><b>남의 게시물에 댓글 다는 빈도</b><small>캐릭터가 친구 · 같은 세계관 사람의 새 게시물에 댓글을 얼마나 달지</small></span><select id="ffFc" class="ff-sel">' +
+            [['0', '안 함'], ['1', '가끔'], ['2', '보통'], ['3', '자주']].map(function (o) { return '<option value="' + o[0] + '"' + (String(s.fc === undefined ? 2 : s.fc) === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></label>' + '</div>' +
             (s.on ? '<div class="ff-code"><small>내 친구 코드</small><code>' + esc(code.slice(0, 40)) + '…</code><div class="ff-btn2"><button type="button" class="pri" id="ffCopy">코드 복사</button><button type="button" id="ffShare">보내기</button></div>' +
                 '<button type="button" class="ff-link" id="ffNew">코드 바꾸기</button></div>' : '') +
             '<p class="ff-h">친구 추가</p><div class="ff-add"><input id="ffIn" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="받은 코드 (FEED1.…)"><button type="button" class="ff-paste" id="ffPaste">붙여넣기</button></div>' +
@@ -4246,6 +4248,10 @@
         var ai = $('#ffAi'); if (ai) ai.onchange = async function () {
             var v = this.checked;
             try { await cfgSet(function (d) { d.feed_share.ai = v; }); shareArm(true); } catch (e) { fail(e); }
+        };
+        var fcs = $('#ffFc'); if (fcs) fcs.onchange = async function () {
+            var v = +this.value;
+            try { await cfgSet(function (d) { d.feed_share.fc = v; }); toast(['남의 게시물엔 댓글 안 달아요 (마음 · 답글은 그대로)', '가끔 댓글 달아요', '보통으로 댓글 달아요', '자주 댓글 달아요'][v], 1800); } catch (e) { fail(e); }
         };
         var pc = $('#ffPc'); if (pc) pc.onchange = async function () {
             var v = this.checked;
@@ -6473,7 +6479,8 @@
             'GitHub 사용 한도에 걸리면 언제 풀리는지와, 이 기기에서 무엇이 많이 썼는지 보여 줘요',
             '한도가 얼마 안 남으면 답장 확인을 천천히 해서 덜 써요',
             '없는 사진을 화면을 그릴 때마다 GitHub 에 다시 물어보던 것 고침 (한도가 빨리 닳던 원인)',
-            '설정 → 이 기기 → GitHub 사용량 보기'] },
+            '설정 → 이 기기 → GitHub 사용량 보기',
+            '캐릭터가 남의 게시물에 댓글 다는 빈도를 정할 수 있어요 (피드 → 친구 → 안 함 · 가끔 · 보통 · 자주)'] },
         { v: '12.14', t: '12월 14일', items: [
             '디엠에 들어가면 피드로 튕겨 나가던 것 고침',
             '쭌스타 · t 의 내 계정과 내 캐릭터가 주고받은 디엠도 메시지 목록에 보여요',
