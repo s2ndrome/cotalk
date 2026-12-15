@@ -2262,3 +2262,5 @@ b.fd-tag { cursor: pointer; }
 .call.ios:not(.face):not(.ph-incoming) .call-btns button:nth-child(1) { grid-column: 1; grid-row: 1; }
 .call.ios:not(.face):not(.ph-incoming) .call-btns button:nth-child(2) { grid-column: 3; grid-row: 1; }
 
+
+.toast { white-space: pre-line; }

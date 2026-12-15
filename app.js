@@ -103,11 +103,13 @@
 
     var toastT;
     function toast(msg, ms) {
+        if (String(msg || '').length > 60) ms = Math.max(ms || 0, 7000);      // 긴 안내는 읽을 시간 있게
         var t = $('#toast'); t.textContent = msg; t.hidden = false;
         clearTimeout(toastT); toastT = setTimeout(function () { t.hidden = true; }, ms || 2000);
     }
     function errMsg(e) {
         if (e && (e.code === 'notoken' || e.code === 'nokey' || e.code === 'badkey')) return e.message;
+        if (e && (e.status === 403 || e.status === 429) && /rate limit/i.test(String(e.message || ''))) return Core.rateMsg();
         if (e && (e.status === 401 || e.status === 403 || e.status === 404)) return '토큰 권한(Contents·Actions 읽기/쓰기)을 확인해 주세요. (' + e.status + ')';
         return (e && e.message) || '문제가 생겼어요.';
     }
@@ -6445,6 +6447,9 @@
     }
     // ---------------------------------------------------------------- 업데이트 소식 (새 버전이면 앱 열 때 한 번 팝업)
     var NEWS = [
+        { v: '12.15', t: '12월 15일', items: [
+            'GitHub 사용 한도에 걸리면 언제 풀리는지와, 이 기기에서 무엇이 많이 썼는지 보여 줘요',
+            '한도가 얼마 안 남으면 답장 확인을 천천히 해서 덜 써요'] },
         { v: '12.14', t: '12월 14일', items: [
             '디엠에 들어가면 피드로 튕겨 나가던 것 고침',
             '쭌스타 · t 의 내 계정과 내 캐릭터가 주고받은 디엠도 메시지 목록에 보여요',
