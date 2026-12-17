@@ -3395,6 +3395,8 @@ def friend_pending(store, cfg, fdata, rec=None, aks=('ai',)):
             cap = max(cap, 4)                      # 같은 세계관끼리는 한 게시물에서 4번까지 주고받음
         if k[0] != 'fpost' and new and all(is_bot(c.get('by')) for c in new) and my_n(k[0], k[1], p) >= cap:
             continue                               # 캐릭터끼리는 한 게시물에서 2번까지만 (끝없이 싸우지 않게). 사람이 말하면 다시
+        if not lv and k[0] in ('theirs', 'tag', 'tagp', 'fpost'):
+            continue                               # 댓글 빈도 '안 함': 남의 게시물엔 아무 댓글도 안 담
         if new:
             res.append((k[0], k[1], p, new, k[3]))
     return res[-4:]
