@@ -3819,7 +3819,7 @@
             '<div id="sbMailBox"' + (sbMail ? '' : ' hidden') + '></div>' +
             '<button type="button" class="ff-li ff-cs" data-sbin="github" id="sbIn"><span class="ff-sic">' + fi('addp') + '</span><span><b>GitHub로 로그인</b></span><i class="ff-chev">›</i></button></div>';
         var accs = (sbSt && sbSt.accounts || []).filter(function (a) { return sbLk(a.ckey); }).map(function (a) { return '@' + a.handle; }).join(' · ');
-        return '<p class="ff-h">공용 서버</p><div class="ff-grp"><div class="ff-li"><span><b>로그인됨</b><small>' + esc(sbErr ? '연결이 안 돼요 (' + (sbWhy() || sbErr) + ')' : accs || '계정 만드는 중…') + '</small></span><button type="button" class="ff-rm" id="sbOut">로그아웃</button></div></div>' +
+        return '<p class="ff-h">공용 서버</p><div class="ff-grp"><div class="ff-li"><span><b>로그인됨</b><small>' + esc(sbErr ? '연결이 안 돼요 (' + (sbWhy() || sbErr) + ')' : accs || '계정 만드는 중…') + '</small></span><span class="sb-ob"><button type="button" class="ff-rm" id="sbOut">로그아웃</button><button type="button" class="ff-rm sb-quit" id="sbQuit">탈퇴</button></span></div></div>' +
             '<p class="ff-h">다른 앱과 연동</p><div class="ff-grp"><div class="ff-li"><span><b id="sbLkCode">코드 만들기</b><small>zzunsta · t · cotalk 을 다른 로그인(카카오 · 이메일 등)으로 썼으면, 코드로 한 사람으로 묶어요. 만든 코드는 30분 동안 다른 앱의 ‘다른 앱과 연동’에 넣어요.</small></span><button type="button" class="ff-rm" id="sbLkMk">만들기</button></div></div>' +
             '<div class="ff-add"><input id="sbLkIn" maxlength="12" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="다른 앱에서 만든 코드 넣기"><button type="button" class="ff-paste" id="sbLkGo">연결</button></div>' +
             '<p class="ff-h">공용 세계관 (캐릭터 · 내 유저 계정 모두)</p><div class="ff-grp" id="sbWl"><p class="ff-none">불러오는 중…</p></div>' +
@@ -3894,6 +3894,19 @@
     function sbBoxWire() {
         $$('[data-sbin]').forEach(function (x) { x.onclick = function () { sbLogin(x.dataset.sbin); }; });
         var em = $('#sbEmail'); if (em) { em.onclick = function () { var m = $('#sbMailBox'); m.hidden = !m.hidden; if (!m.hidden) { sbMailBox(); var i = $('#sbEm'); if (i) i.focus(); } }; if (sbMail) sbMailBox(); }
+        var qb = $('#sbQuit'); if (qb) qb.onclick = function () {      // 탈퇴: 이 로그인으로 만든 이 앱 계정을 서버에서 지우고 로그아웃 (잘못된 방법으로 로그인해 계정이 또 생겼을 때)
+            var mine = ((sbSt || {}).accounts || []).filter(function (a) { return sbLk(a.ckey) !== null; });
+            if (!mine.length) return toast('지울 계정이 아직 없어요', 2000);
+            confirmBox('지금 로그인한 방법으로 만든 이 앱의 서버 계정 ' + mine.map(function (a) { return '@' + a.handle; }).join(' · ') + ' 을(를) 지우고 로그아웃할까요? 이 계정의 서버 게시물 · 댓글 · 디엠 · 팔로우도 같이 지워지고 되돌릴 수 없어요. (이 기기의 채팅 · 설정은 그대로예요. 다른 로그인 방법으로 만든 계정도 그대로예요)', '탈퇴', true).then(async function (ok) {
+                if (!ok) return;
+                try {
+                    var r = await sbRpc('zz_act', { acts: mine.map(function (a) { return { t: 'acc_del', ckey: a.ckey }; }) });
+                    if ((r || []).some(function (x) { return x && x.error; })) throw new Error('del');
+                } catch (e) { return toast('못 지웠어요. 잠시 뒤 다시 해 주세요', 2500); }
+                sbSave(null); sbWhy('탈퇴했어요'); sbSt = null; sbData = {}; sbFr = []; sbRq = []; sbOutL = []; fdMerge(); feedFriends(true); if (tab === 'feed') renderFeed();
+                toast('지우고 로그아웃했어요. 원래 쓰던 방법으로 다시 로그인해 주세요', 3200);
+            });
+        };
         var o = $('#sbOut'); if (o) o.onclick = function () { confirmBox('공용 서버에서 로그아웃할까요? 서버 친구 게시물이 안 보여요. (내 게시물은 서버에 그대로 있어요)', '로그아웃', true).then(function (ok) { if (!ok) return; sbSave(null); sbWhy('로그아웃 버튼을 눌렀어요'); sbSt = null; sbData = {}; sbFr = []; sbRq = []; sbOutL = []; fdMerge(); feedFriends(true); if (tab === 'feed') renderFeed(); }); };
         sbWorldsUI();
         var lm = $('#sbLkMk'); if (lm) lm.onclick = async function () {
