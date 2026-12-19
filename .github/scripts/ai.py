@@ -3354,25 +3354,37 @@ DISCORD_APP = 'cotalk'
 _DC = {}
 
 
-def discord_lines(after=''):
-    """디스코드 채널에서 있었던 일 요약 → [{at, from, who, text}] 오래된 순 (after 이후 것만)"""
+def discord_doc():
+    """디스코드 봇이 올린 파일 (한 번 실행에 한 번만 받음) → {'list': 요약들, 'recent': 최근 대화}"""
     cid = globals().get('CHAR') or 'main'
     if cid not in _DC:
-        _DC[cid] = []
+        _DC[cid] = {}
         try:
             url = DISCORD_URL.format(app=DISCORD_APP, cid=cid)
             with urllib.request.urlopen(urllib.request.Request(url, headers={'User-Agent': 'discord-memory'}), timeout=10) as r:
                 d = json.loads(unseal(r.read().decode()).decode())
-            _DC[cid] = [x for x in d.get('list') or [] if isinstance(x, dict) and x.get('summary') and x.get('upto')]
+            _DC[cid] = d if isinstance(d, dict) else {}
         except urllib.error.HTTPError as e:
             if e.code != 404:                         # 404 = 아직 디스코드 기억 없음
                 print(f'[디스코드 기억 못 읽음] HTTP {e.code}')
         except Exception as e:
             print(f'[디스코드 기억 못 읽음] {type(e).__name__}')
+    return _DC[cid]
+
+
+def discord_lines(after=''):
+    """디스코드 채널에서 있었던 일 요약 → [{at, from, who, text}] 오래된 순 (after 이후 것만)"""
+    items = [x for x in discord_doc().get('list') or [] if isinstance(x, dict) and x.get('summary') and x.get('upto')]
     return [{'at': x['upto'], 'from': 'ai', 'dc': True,
              'who': f"디스코드 #{x.get('ch') or '채널'} ({str(x.get('from', ''))[5:16].replace('T', ' ')}부터) 요약",
              'text': clip(str(x['summary']), 1500)}
-            for x in sorted(_DC[cid], key=lambda x: x['upto']) if x['upto'] > (after or '')]
+            for x in sorted(items, key=lambda x: x['upto']) if x['upto'] > (after or '')]
+
+
+def discord_recent(after='', n=30):
+    """요약 전 최근 디스코드 대화 (봇이 10분마다 올림) → 아직 기억에 없는 것만, 최근 n줄"""
+    rows = [r for r in discord_doc().get('recent') or [] if isinstance(r, dict) and str(r.get('at') or '') > (after or '')]
+    return rows[-n:]
 
 
 def dm_block(store, cfg, n=14):
@@ -3380,9 +3392,15 @@ def dm_block(store, cfg, n=14):
     m = store.get('memory') or {}
     upto = max([m.get('upto') or ''] + [b.get('upto') or '' for b in store.get('short') or []])
     rows = dm_lines(cfg, upto, days=3)[-n:]
+    dc = discord_recent(max([upto] + [x['at'] for x in discord_lines(upto)]))
+    out = ''
+    if dc:
+        out = ('# 최근 디스코드 대화 (네가 디스코드 서버 채널에서 여러 사람과 직접 나눈 것. 기억처럼 알고 있어. 먼저 꺼낼 필요는 없지만 이어지는 얘기면 자연스럽게)\n' +
+               '\n'.join(f"[{r['at'][5:16].replace('T', ' ')}] #{r.get('ch') or ''} {r.get('who') or ''}: {clip(str(r.get('text') or ''), 300)}"
+                         + (' (사진도 보냄)' if r.get('pic') else '') for r in dc) + '\n\n')
     if not rows:
-        return ''
-    return ('# 최근 인스타 디엠 (네가 인스타에서 직접 주고받은 것. 기억처럼 알고 있어. 먼저 꺼낼 필요는 없지만 이어지는 얘기면 자연스럽게)\n' +
+        return out
+    return out + ('# 최근 인스타 디엠 (네가 인스타에서 직접 주고받은 것. 기억처럼 알고 있어. 먼저 꺼낼 필요는 없지만 이어지는 얘기면 자연스럽게)\n' +
             '\n'.join(f"[{r['at'][5:16].replace('T', ' ')}] {r['who']}: {r['text']}" for r in rows) + '\n\n')
 
 
