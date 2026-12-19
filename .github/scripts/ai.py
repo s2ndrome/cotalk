@@ -731,12 +731,17 @@ def memory(store):
     """장기 기억 + 단기 기억(최근 구간 요약들)"""
     long = (store['memory'].get('summary') or '').strip()
     short = store.get('short') or []
-    if not long and not short:
+    if not long and not short and not discord_lines():
         return '(아직 없음)'
     out = f"## 장기 기억\n{long or '(아직 없음)'}"
     if short:
         out += '\n\n## 최근에 있었던 일 (단기 기억, 오래된 순)\n' + '\n'.join(
             f"- [{b.get('from', '')[5:10]}~{b.get('upto', '')[5:10]}] {b.get('summary', '')}" for b in short)
+    upto = max([store['memory'].get('upto') or ''] + [b.get('upto') or '' for b in short])
+    dc = discord_lines(upto)[-6:]
+    if dc:
+        out += ('\n\n## 디스코드에서 있었던 일 (네가 디스코드 서버 채널에서 여러 사람과 직접 나눈 대화 요약. 기억처럼 알고 있어)\n' +
+                '\n'.join(f"- [{r['at'][5:10]}] {r['who']}: {r['text']}" for r in dc))
     return out
 
 
@@ -3342,6 +3347,34 @@ def dm_lines(cfg, after='', days=14):
     return out
 
 
+# ---------------------------------------------------------------- 디스코드 기억 (디스코드 봇이 채널 대화를 요약해 올린 것)
+#   https://github.com/s2ndrome/discord 의 data/discord/<앱>-<캐릭터>.json (이 앱의 VAULT_KEY 로 잠겨 있음)
+DISCORD_URL = 'https://raw.githubusercontent.com/s2ndrome/discord/main/data/discord/{app}-{cid}.json'
+DISCORD_APP = 'cotalk'
+_DC = {}
+
+
+def discord_lines(after=''):
+    """디스코드 채널에서 있었던 일 요약 → [{at, from, who, text}] 오래된 순 (after 이후 것만)"""
+    cid = globals().get('CHAR') or 'main'
+    if cid not in _DC:
+        _DC[cid] = []
+        try:
+            url = DISCORD_URL.format(app=DISCORD_APP, cid=cid)
+            with urllib.request.urlopen(urllib.request.Request(url, headers={'User-Agent': 'discord-memory'}), timeout=10) as r:
+                d = json.loads(unseal(r.read().decode()).decode())
+            _DC[cid] = [x for x in d.get('list') or [] if isinstance(x, dict) and x.get('summary') and x.get('upto')]
+        except urllib.error.HTTPError as e:
+            if e.code != 404:                         # 404 = 아직 디스코드 기억 없음
+                print(f'[디스코드 기억 못 읽음] HTTP {e.code}')
+        except Exception as e:
+            print(f'[디스코드 기억 못 읽음] {type(e).__name__}')
+    return [{'at': x['upto'], 'from': 'ai', 'dc': True,
+             'who': f"디스코드 #{x.get('ch') or '채널'} ({str(x.get('from', ''))[5:16].replace('T', ' ')}부터) 요약",
+             'text': clip(str(x['summary']), 1500)}
+            for x in sorted(_DC[cid], key=lambda x: x['upto']) if x['upto'] > (after or '')]
+
+
 def dm_block(store, cfg, n=14):
     """카톡 · 먼저 연락할 때: 아직 기억으로 정리 안 된 최근 인스타 디엠 (디엠에서 한 얘기를 카톡에서도 알게)"""
     m = store.get('memory') or {}
@@ -3950,6 +3983,7 @@ def make_memory(store, cfg, extra_chat=(), letter=None, force=False):
     u, a = C(cfg, 'user_name'), C(cfg, 'ai_name')
     mdl = models(cfg, 'light')
     rows = sorted(rows + dm_lines(cfg, upto), key=lambda r: r['at'])     # 인스타 디엠도 같이 (서버에만 있어서 여기서 읽음)
+    rows = sorted(rows + discord_lines(upto), key=lambda r: r['at'])     # 디스코드 채널 요약도 같이 (장기 기억으로 넘어가게)
     if rows or letter:
         convo = '\n'.join(f"[{r['at'][5:16].replace('T', ' ')}] {who(cfg, r)}: {r.get('text') or ('(음성)' if r.get('audio') else '(영상)' if r.get('video') else '(사진)')}" for r in rows[-300:])
         lt = f"\n\n# 이 날 쓴 편지\n{letter[1]}" if letter else ''
@@ -3957,7 +3991,7 @@ def make_memory(store, cfg, extra_chat=(), letter=None, force=False):
         prompt = (fix_josa(f"아래는 {a}와(과) {u}이(가) 나눈 대화의 한 구간이야. 이 구간에 있었던 일을 {size}자 안쪽으로 요약해 줘.\n") +
                   f"- 무슨 일이 있었는지, {u}에 대해 새로 알게 된 것, 약속·앞으로 있을 일(날짜 포함), 감정·관계의 변화 위주.\n"
                   "- 짧은 문장 목록으로, 대화에 실제로 나온 것만. 지어내지 마.\n" +
-                  ("- '(인스타 디엠)' 줄은 인스타그램 디엠이야. 다른 사람과 주고받은 디엠이면 그 사람이 누군지, 어떤 사이인지, 무슨 얘기를 했는지도 적어.\n" if any(r.get('dm') for r in rows) else '') + "\n"
+                  ("- '(인스타 디엠)' 줄은 인스타그램 디엠이야. 다른 사람과 주고받은 디엠이면 그 사람이 누군지, 어떤 사이인지, 무슨 얘기를 했는지도 적어.\n" if any(r.get('dm') for r in rows) else '') + ("- '디스코드 # … 요약' 줄은 디스코드 서버 채널에서 여러 사람과 나눈 대화를 미리 요약한 거야. 거기서 있었던 일 · 만난 사람도 짧게 남겨.\n" if any(r.get('dc') for r in rows) else '') + "\n"
                   f"# 대화\n{convo or '(없음)'}{lt}")
         try:
             summary, _ = gemini(mdl, '너는 대화 기록을 간결하게 정리하는 비서야.', prompt, temperature=0.3, think_level='low')
